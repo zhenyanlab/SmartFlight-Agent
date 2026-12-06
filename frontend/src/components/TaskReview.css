@@ -1,0 +1,6 @@
+.taskReview{margin:12px 0;padding:12px;border-radius:12px;background:#eef5fa;color:#183d54;line-height:1.6;overflow-wrap:anywhere}
+.taskReview article{margin:9px 0;padding:9px 12px;background:white;border-left:3px solid #287683;border-radius:6px}
+.taskReview article.needsAttention{border-left-color:#b3661c}
+.taskReview article.needsAttention b{color:#944415}
+.trace .taskReview article p{margin:4px 0;white-space:pre-line}
+.trace .taskReview small{display:block;margin:4px 0;color:#566779}

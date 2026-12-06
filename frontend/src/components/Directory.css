@@ -1,0 +1,8 @@
+.localDir{line-height:1.6;font-size:14px;overflow-wrap:anywhere}
+.trace .localDir select,.localDir textarea{width:100%;box-sizing:border-box;margin:6px 0 14px;padding:9px;border:1px solid #bdcdd7;border-radius:9px;background:white;color:#18384d;font:inherit}
+.localDir textarea{min-height:84px;resize:vertical;margin-bottom:4px}
+.trace .localDir button{background:#116860;color:white;border:0;border-radius:8px;padding:8px 12px;margin:4px 10px 8px 0;cursor:pointer}
+.trace .localDir button:disabled{opacity:.5;cursor:default}
+.localDir details,.localDir small{display:block;margin:12px 0}
+.trace .localDir pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;background:#f1f6f8;color:#173749;border-radius:10px;line-height:1.7;max-height:42vh;overflow:auto}
+.localDir [role=alert]{color:#aa3028}

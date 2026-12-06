@@ -1,0 +1,3 @@
+ghotels @ git+https://github.com/alexechoi/google-hotels-mcp.git@a8b14c0637b5600479ff56325d59bbe1827b95d8
+fastapi>=0.110
+uvicorn>=0.27

@@ -1,0 +1,18 @@
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+pydantic>=2.5.0
+langgraph>=1.1,<2
+langchain>=1.5,<2
+langchain-openai>=1.8,<2
+openai>=1.12.0
+anyio>=4.0
+mcp>=1.14.1,<2
+httpx>=0.28.1
+playwright>=1.52.0
+protobuf>=6.31.1
+selectolax>=0.3.28
+typing-extensions>=4.12.0
+
+# Dev / test
+pytest>=7.0
+httpx>=0.26.0

@@ -1,0 +1,97 @@
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 342px;max-width:1130px;margin:auto;gap:18px;padding:16px;align-items:start;color:#17283d}
+.workspace .app{width:100%;max-width:none;min-width:0;min-height:calc(100dvh - 32px);background:white;border-radius:18px;box-shadow:0 2px 12px #193b580c}
+.workspace .header{border-radius:18px 18px 0 0;background:#112941}
+.workspace .input-container{position:sticky;bottom:0;background:white;padding:12px 0;z-index:4}
+.trace{position:sticky;top:16px;max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;background:white;border:1px solid #dee5ed;border-radius:18px;font-size:14px;line-height:1.65;overflow-wrap:anywhere;scrollbar-width:thin}
+#traceBody{padding:21px}
+.traceTop{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.trace h2,.trace h3,.trace p{margin:0}
+.trace h2{font-size:19px}.trace h3{font-size:16px}
+.trace p,.trace small{color:#586c80}.trace p{margin:9px 0}
+.trace select,.traceToggle{width:100%;font:inherit;color:#17334c;background:white;border:1px solid #cdd8e4;border-radius:9px;padding:8px 10px;margin-top:14px}
+.traceToggle{display:none}
+.trace .badge{font-size:12px;font-weight:600;border-radius:15px;padding:3px 10px;background:var(--tint);color:var(--ink)}
+.trace .info{--ink:#315d93;--tint:#edf4ff}.trace .ok{--ink:#08755e;--tint:#e1f7f0}.trace .warn{--ink:#92500d;--tint:#fff1d7}.trace .error{--ink:#ad3037;--tint:#fde9ea}
+.trace .reason{margin:18px 0 24px;padding:15px;background:#eef6f6;border-radius:12px;color:#134e52}
+.reason ul{padding-left:17px;margin:7px 0 0}.reason li+li{margin-top:7px}
+.trace ol{list-style:none;padding:0 0 0 6px;margin:14px 0}
+.trace ol li{position:relative;border-left:1px solid #d9e2ec;padding:0 0 16px 18px}
+.trace ol li:last-child{border-color:transparent;padding-bottom:0}
+.trace ol li:before{content:'';position:absolute;left:-5px;top:6px;border-radius:100%;width:9px;height:9px;background:var(--ink);box-shadow:0 0 0 3px white}
+.trace time{font:12px ui-monospace,monospace;color:#5d7085}
+.trace ol span{margin-left:10px;font-size:12px;color:var(--ink)}
+@media(max-width:820px){
+.workspace{display:flex;flex-direction:column;padding:0;gap:0}
+.workspace .app{min-height:calc(100dvh - 48px)}
+.workspace .header{border-radius:0}
+.trace{order:-1;width:100%;z-index:10;top:0;border-radius:0;max-height:65dvh;box-shadow:0 2px 8px #11294114}
+.traceToggle{display:block;margin:0;border:0;padding:12px;cursor:pointer;position:sticky;top:0;z-index:1}
+.trace:not(.expanded) #traceBody{display:none}
+.workspace .message{scroll-margin-top:60px}
+}
+.workspace{max-width:1320px;grid-template-columns:minmax(0,1.55fr) minmax(385px,1fr)}
+.trace{min-width:0;scrollbar-gutter:stable}
+.trace summary{cursor:pointer;font-weight:600}
+.trace .catalog,.trace .reason,.trace .timeline{padding:10px 12px;border-radius:10px;margin:14px 0;background:#f1f5fa}
+.trace .reason{background:#eaf6f4}
+.catalog>div{padding:9px 0;border-top:1px solid #ccd9e6}
+.catalog small{display:block;margin:9px 0}
+.catalog code{display:block;color:#3c5675;font-size:12px;white-space:normal}
+.traceFilters{display:flex;gap:5px;flex-wrap:wrap;margin:12px 0}
+.traceFilters button,.jsonView button{border:1px solid #cfdae6;border-radius:7px;background:white;color:#294761;padding:6px 10px;cursor:pointer}
+.traceFilters button[aria-pressed=true]{background:#183750;color:white;border-color:#183750}
+.call{border:1px solid #d3deea;border-radius:12px;margin:12px 0;overflow:hidden}
+.callTitle{position:relative;display:block;width:100%;text-align:left;color:#152c44;background:#f8fafc;border:0;cursor:pointer;padding:12px 34px 12px 13px;overflow-wrap:anywhere}
+.callTitle strong{display:block;font:600 14px/1.5 ui-monospace,monospace;margin-top:5px}
+.callTitle .arrow{position:absolute;right:13px;bottom:10px;font-size:20px}
+.callMeta{display:flex;align-items:center;gap:9px;flex-wrap:wrap;color:var(--ink);font-size:12px}
+.callMeta b{background:var(--tint);padding:2px 7px;border-radius:5px}
+.callBody{padding:0 12px 12px;border-top:1px solid #e2eaf1}
+.jsonView{margin-top:12px;font-size:13px}
+.jsonView pre{margin:6px 0 0;background:#122437;color:#dbf5ef;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;padding:12px;font:12.5px/1.65 ui-monospace,monospace;tab-size:2}
+.callBody details{margin-top:10px;font-size:13px}
+.trace .traceWarning{color:#8c4612;background:#fff5e5;padding:9px;border-radius:7px}
+@media(max-width:820px){.trace{scrollbar-gutter:auto}.traceFilters button{padding:7px 8px}}
+.trace button:not(.traceToggle){font:inherit;font-size:13px;padding:7px 11px;border:1px solid #c9d7e4;background:white;color:#23405e;border-radius:8px;cursor:pointer}
+.trace button:not(.traceToggle):hover:not(:disabled){background:#eaf6f6}
+.trace button[aria-pressed=true]:not(.traceToggle){border-color:#11817a;background:#e6f6f4;color:#075e59}
+.trace button:disabled{opacity:.54;cursor:default}
+.trace .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:16px 0}
+.metrics div{background:#eff5f9;border-radius:9px;padding:9px 5px;text-align:center;font-size:11px;color:#46627a}
+.metrics b{display:block;color:#14334c;font-size:17px;font-variant-numeric:tabular-nums}
+.trace .traceFilters{gap:4px}
+.trace .traceFilters button:not(.traceToggle){padding:6px 9px}
+.trace .navigator,.trace .inspector,.trace .pair>div{min-width:0}
+.findStep{width:100%;border:1px solid #ccdae7;padding:10px;border-radius:8px;margin:8px 0;color:#173550}
+.trace .stepRow{display:block;width:100%;text-align:left;margin:5px 0}
+.stepRow b{font-size:14px}
+.trace code{display:block;font:12px/1.6 ui-monospace,monospace;color:#45647e;white-space:pre-wrap;overflow-wrap:anywhere}
+.rail{display:block;height:4px;background:#dfe9ef;position:relative;margin:7px 0 2px;overflow:hidden;border-radius:4px}
+.rail i{display:block;position:absolute;height:100%;min-width:3px;background:var(--ink,#15867d);border-radius:4px}
+.trace .inspector{margin:14px 0;background:#f6f9fc;border:1px solid #dae5ed;border-radius:12px;padding:15px;scroll-margin:15px}
+.trace details{margin:10px 0;padding:9px 11px;border:1px solid #d8e2eb;border-radius:8px;background:white}
+.trace .rule{padding:9px 0;border-bottom:1px solid #d9e3eb}
+.trace .jump,.children button{margin:6px 4px 0 0}
+.trace h4{margin:16px 0 5px}
+.traceFoot{display:flex;gap:12px;align-items:center;margin-top:18px}
+.traceFoot button{flex:none}
+.trace .flow{display:grid;gap:19px;padding:6px}
+.flow .layer{display:flex;gap:9px;position:relative}
+.flow .layer:not(:last-child):after{content:'↓';position:absolute;left:49%;top:100%;color:#648099;line-height:19px}
+.flow button{flex:1;min-width:0;overflow-wrap:anywhere}
+.trace .flow button.ok{border-left:4px solid #128171}
+.trace .flow button.error{border-left:4px solid #bb3939}
+.trace.wideTrace{position:fixed;inset:0;max-height:none;z-index:100;background:#fff;border-radius:0;width:100%;overflow:auto}
+.trace.wideTrace #traceBody{max-width:1640px;margin:auto}
+body:has(.wideTrace){overflow:hidden}
+@media(min-width:960px){
+.wideTrace #traceBody{height:100dvh;display:flex;flex-direction:column}
+.wideTrace .bench{display:grid;grid-template-columns:minmax(260px,30%) minmax(0,1fr);gap:20px;flex:1;min-height:0}
+.wideTrace .navigator,.wideTrace .inspector{overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;margin:0;padding-right:14px}
+.wideTrace .metrics{margin:9px 0;gap:10px}
+.wideTrace .metrics div{display:flex;align-items:center;justify-content:center;gap:9px;padding:5px;font-size:13px}
+.wideTrace .traceFilters{margin:3px 0 10px}
+.wideTrace .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.wideTrace .jsonView pre{max-height:52vh}
+.wideTrace .traceFoot{margin-top:9px}
+}

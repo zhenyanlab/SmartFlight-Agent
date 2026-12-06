@@ -1,0 +1,13 @@
+.stays small,.stays p{color:#52647a;margin:9px 0;line-height:1.6}
+.stays article{display:flex;justify-content:space-between;gap:14px;padding:18px 0;border-top:1px solid #dce3eb;overflow-wrap:anywhere}
+.stays article div:last-child{text-align:right;flex-shrink:0}
+.stays article a{color:#174db2;margin-top:8px}
+.journey{width:100%;box-sizing:border-box;background:#fff;padding:18px;border:1px solid #dce3eb;border-radius:14px;color:#162a44;margin:10px 0;line-height:1.65}
+.journey h3{margin:0 0 10px}
+.journey p{white-space:pre-line;margin:4px 0 16px}
+.journey small{display:block;color:#52647a}
+.journey summary{cursor:pointer;color:#174db2;padding:8px 0}
+.sights article{padding:12px 0;border-top:1px solid #dce3eb}
+.sights article strong{display:block}
+.sights a{color:#174db2;text-underline-offset:3px}
+.sights article a{display:inline-block;margin:6px 18px 0 0;font-size:14px}

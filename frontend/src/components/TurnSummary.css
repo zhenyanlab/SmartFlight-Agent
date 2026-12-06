@@ -1,0 +1,14 @@
+.recap{max-width:700px;margin:14px auto;line-height:1.55}
+.recap blockquote{margin:0 0 12px;padding:10px 13px;background:#eff4fa;border-radius:9px;color:#233d55;font-weight:600}
+.recap>section{padding:8px 0;display:grid;grid-template-columns:44px minmax(0,1fr);gap:9px;border-bottom:1px solid #edf0f4}
+.trace .recap h3{font-size:14px;color:#1c526b}
+.trace .recap p{margin:0;white-space:pre-line;color:#24384a}
+.recap>section.change,.recap>section.next{display:block;padding:11px 13px;margin-top:10px;border:0;border-radius:9px;background:#f2f5f9}
+.recap>section.next{background:#eaf6f2}
+.recap .next button,.recap .next p,.recap .change p{margin-top:5px}
+.recap .attention h3,.recap .attention p{color:#ac263a}
+.recap small{display:block;margin:12px 0;color:#5d7080}
+.recap footer{display:flex;gap:8px;flex-wrap:wrap}
+.wideTrace .recap{width:100%;overflow:auto}
+.recap>section{grid-template-columns:58px minmax(0,1fr)}.recap>section>div>p{line-height:1.72}
+.recap details{margin-top:6px}.recap summary{cursor:pointer;color:#155974}.recap details[open] p{padding:8px;background:#f2f5f9;overflow-wrap:anywhere}

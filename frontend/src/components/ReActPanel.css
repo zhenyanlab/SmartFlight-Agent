@@ -1,0 +1,29 @@
+.reactFlow{min-width:0;overflow-wrap:anywhere;line-height:1.55}
+.reactHead,.reactFlow .fact>div,.reactFlow h3{display:flex;align-items:baseline;gap:8px}
+.reactHead{justify-content:space-between;margin:12px 0 4px;font-size:17px}
+.reactHead span,.reactFlow h3 small,.reactFlow .fact span,.reactCounts{font-size:12px}
+.reactHead span{color:#087261}
+.reactCounts{margin:10px 0;color:#415367;font-variant-numeric:tabular-nums}
+.reactFlow .phase{margin:0 0 0 11px;padding:0 0 18px 19px;border-left:2px solid #d6e2ea}
+.reactFlow .phase:last-child{border-color:transparent}
+.reactFlow .phase h3{margin:0 0 7px;font-size:15px}
+.reactFlow h3 span{margin-left:-32px;background:#15374c;color:white;font-size:11px;text-align:center;line-height:25px;min-width:25px;border-radius:50%}
+.reactFlow h3 small{margin-left:auto;color:#657989;letter-spacing:.06em;font-weight:500}
+.reactFlow .phase0 h3 span,.reactFlow .phase5 h3 span{background:#087264}
+.reactFlow .fact{border:1px solid #dbe4ec;border-left:3px solid #67889e;padding:10px 11px;margin:6px 0;border-radius:8px;background:#f7f9fb}
+.reactFlow .phase0 .fact{background:#eef7fa}
+.reactFlow .fact>div{justify-content:space-between}
+.reactFlow .fact span{flex-shrink:0;color:#325a74}
+.reactFlow .fact p,.reactFlow .phase>p{margin:4px 0;white-space:pre-wrap;font-size:13px}
+.reactFlow .fact.ok{border-left-color:#13806b}
+.reactFlow .fact.ok span{color:#096453}
+.reactFlow .fact.warn{background:#fff8e9;border-left-color:#bd8009}
+.reactFlow .fact.warn span{color:#805000}
+.reactFlow .fact.error{background:#fff1f2;border-left-color:#c12e42}
+.reactFlow .fact.error span,.reactFlow .fact.error b{color:#ac1d34}
+.trace .reactFlow .fact button:not(.traceToggle){padding:2px 0;background:none;border:0;color:#146283;font-size:12px;text-decoration:underline;text-underline-offset:3px}
+.reactFlow details{background:#fff6e1;border-radius:8px;padding:9px;margin-top:9px}
+.reactFlow summary{cursor:pointer}
+.wideTrace .reactFlow{overflow:auto;min-height:0;padding:6px 16px;flex:1}
+@media(min-width:960px){.wideTrace .reactFlow .phase{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}.wideTrace .reactFlow .phase>:not(.fact){grid-column:1/-1}}
+@media(min-width:960px){.wideTrace .phaseRows:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}}

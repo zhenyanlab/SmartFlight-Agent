@@ -1,0 +1,15 @@
+.trace .intentTabs{display:flex;gap:4px;padding:4px;background:#edf2f6;border-radius:11px;margin:15px 0}
+.trace .intentTabs button{flex:1;border:0;border-radius:8px;background:transparent;color:#4c6171;font:inherit;font-weight:600;padding:7px;cursor:pointer}
+.trace .intentTabs button[aria-selected=true]{background:white;color:#095e62;box-shadow:0 1px 4px #122c4120}
+.userIntent{font-size:14px;line-height:1.6}
+.userIntent blockquote{margin:4px 0 12px;padding-left:12px;border-left:3px solid #9db2c3;white-space:pre-wrap}
+.trace .userIntent .intentGoal{color:#18384d;font-weight:600}
+.userIntent section{margin:14px 0;border:1px solid #dae4ec;border-radius:12px;padding:14px}
+.userIntent section.known{background:#f0faf6;border-color:#c0e4d6;color:#115946}
+.userIntent section.pending{background:#fffaed;border-color:#efd7a5;color:#85520d}
+.userIntent h3 span{font-size:12px;border-radius:12px;background:#d6eee3;padding:2px 8px}
+.userIntent dl{margin:8px 0 0}
+.userIntent dl div{display:grid;grid-template-columns:minmax(90px,34%) 1fr;gap:8px;padding:8px 0;border-top:1px solid #15334712}
+.userIntent dt{color:#526878}.userIntent dd{margin:0;font-weight:600;white-space:pre-wrap}
+.userIntent dd small{display:block;font-weight:400}
+.userIntent details{margin:12px 0}.userIntent pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5f9;padding:12px;border-radius:9px;max-height:350px;overflow:auto}
