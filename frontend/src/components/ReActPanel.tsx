@@ -7,14 +7,13 @@ type Step=Detail & {status:Level;at:number}
 type Row={label:string;state:string;tone:Level;id?:string;note?:string}
 type Route={tool:string;selected:boolean;rule:string}
 const titles:Record<string,string>={
-  'graph.invoke':'处理航班需求','sights.search':'查询景点','POST /api/hotels':'查询酒店',
+  'flight.search':'处理航班需求','sights.search':'查询景点','POST /api/hotels':'查询酒店',
   TripPlan:'制定全局计划',TripReflection:'逐项反思',VisitReview:'核对路线与用户限制',VisitPlan:'制定查询计划',RouteDays:'结合景点编排行程',Trip:'解析旅行需求',search_flights:'查询航班',
   search_return_flights:'匹配返程',resolve_booking_urls:'获取预订链接',
   'Nominatim /search':'定位城市','Wikipedia geosearch':'查询附近景点',
   '文旅部 POST /scenicspot':'读取文旅部名录',recommendation:'生成推荐说明',
-  IntentClassification:'识别意图',FlightQueryExtraction:'提取航线',FlightPreferenceExtraction:'提取航班偏好',
-  route_after_guardrail:'意图检查后',route_after_extraction:'提取条件后',
-  dispatch_extractions:'提取查询条件',end:'结束航班流程'
+  FlightQueryExtraction:'提取航线',FlightPreferenceExtraction:'提取航班偏好',
+
 }
 const title=(name:string)=>titles[name]??name
 const array=(x:unknown):unknown[]=>Array.isArray(x)?x:[]
@@ -43,7 +42,7 @@ export function describeRun(run:Run|undefined,steps:Step[]){
   const destination=string(resolved.city)
   const dates=[resolved.arrival,resolved.departure].filter(Boolean).join(' 至 ')
   const actions:Record<string,string>={
-    'graph.invoke':[resolved.origin,destination].filter(Boolean).join(' → ')+(dates?' · '+dates:'')+' · 核对航班条件后查票',
+    'flight.search':[resolved.origin,destination].filter(Boolean).join(' → ')+(dates?' · '+dates:'')+' · 核对航班条件后查票',
     'sights.search':(destination||'目的地')+(route?.input.only_5a?' · 只查文旅部 5A 名录':' · 按需求选择名录、附近或关键词检索'),
     'POST /api/hotels':[destination,dates,resolved.stars?resolved.stars+' 星':'',resolved.nightly_budget?'每晚最多 '+resolved.nightly_budget+' '+resolved.currency:''].filter(Boolean).join(' · ')||'补齐住宿城市和日期后查价',
     RouteDays:'取得景点后，按行程天数安排每日路线'
@@ -51,7 +50,7 @@ export function describeRun(run:Run|undefined,steps:Step[]){
   const conditions=fields.filter(([k])=>k!=='adults'||route?.input.hotels||route?.input.flights).flatMap(([k,label])=>resolved[k]?[label+' '+String(resolved[k])+(k==='nightly_budget'?' '+String(resolved.currency??''):'')]:[])
   if(stopped)plan.push({label:'停止本轮查询',state:'已停止',tone:'ok'})
   if(question)plan.push({label:'补充或确认条件',state:'待回答',tone:'warn',note:question,id:route?.id})
-  const wanted:Record<string,boolean>={'graph.invoke':!!route?.input.flights,'sights.search':!!route?.input.sights,'POST /api/hotels':!!route?.input.hotels,RouteDays:!!route?.input.days}
+  const wanted:Record<string,boolean>={'flight.search':!!route?.input.flights,'sights.search':!!route?.input.sights,'POST /api/hotels':!!route?.input.hotels,RouteDays:!!route?.input.days}
   for(const r of routes){
     if(!r.selected&&!wanted[r.tool])continue
     const hits=steps.filter(s=>s.name===r.tool)
@@ -62,8 +61,8 @@ export function describeRun(run:Run|undefined,steps:Step[]){
   if(plan.length&&!stopped)plan.push({label:'汇总结果与待确认项',state:result?'已返回':done?'中断':'待汇总',tone:result?'ok':done?'error':'info'})
   if(!plan.length&&models.length&&!done)plan.push({label:'识别需求，确定要查询的项目',state:'处理中',tone:'info',id:models[0].id})
   if(output)reason.push({label:'按本轮解析条件选择服务',state:'路由',tone:'info',note:conditions.join(' · ')||'未提取到可展示的旅行条件',id:route?.id})
-  for(const s of steps.filter(s=>s.kind==='分支'&&s.output?.next)){
-    reason.push({label:title(s.name),state:'分支',tone:'info',note:'下一步 · '+title(string(s.output?.next)),id:s.id})
+  for(const s of steps.filter(s=>s.name==='dispatch.choose'&&s.output?.action)){
+    reason.push({label:title(string(s.output?.action)),state:'工具选择',tone:'info',note:string(s.output?.reason),id:s.id})
   }
   for(const s of calls){
     const state=s.ms==null?(done?'中断':'执行中'):s.status==='error'?'失败':'已返回'

@@ -1,5 +1,6 @@
 #!/bin/zsh
 cd "${0:A:h}/backend" || exit 1
+export PYTHONPATH="$PWD/src"
 exec .venv/bin/python - <<'PY'
 from getpass import getpass
 import os, socket, subprocess, time, atexit

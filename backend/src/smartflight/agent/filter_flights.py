@@ -1,83 +1,18 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
 import os
-from time import perf_counter
 
 from smartflight.agent.state import AgentState, FlightInformation, FlightPreference, FlightQuery
 from smartflight.services.flights_mcp import FlightsMcpError, resolve_booking_urls
-from smartflight.logging_config import copy_request_context
-from smartflight.services.progress import emit_progress, is_progress_cancelled
+from smartflight.services.progress import emit_progress
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MAX_BOOKING_URL_FETCH_CONCURRENCY = 5
 BOOKING_URL_FETCH_TIMEOUT_MS = int(os.getenv("SMARTFLIGHT_BOOKING_URL_FETCH_TIMEOUT_MS", "45000"))
 BOOKING_URL_FETCH_MAX_ATTEMPTS = 2
 DEFAULT_LANGUAGE = "en-US"
 DEFAULT_CURRENCY = "SGD"
-
-
-def _segment_attr(segment, key: str):
-    if isinstance(segment, dict):
-        return segment.get(key)
-    return getattr(segment, key, None)
-
-
-def _airport_code(airport) -> str | None:
-    if isinstance(airport, dict):
-        return airport.get("code") or airport.get("airport")
-    return getattr(airport, "code", None) or getattr(airport, "airport", None)
-
-
-def _date_value(value) -> tuple[int, int, int] | None:
-    if isinstance(value, dict):
-        date = value.get("date")
-    else:
-        date = getattr(value, "date", None)
-    if isinstance(date, list):
-        date = tuple(date)
-    if isinstance(date, tuple) and len(date) == 3:
-        return (int(date[0]), int(date[1]), int(date[2]))
-    return None
-
-
-def _time_value(value) -> tuple[int, int] | None:
-    if isinstance(value, dict):
-        time = value.get("time")
-    else:
-        time = getattr(value, "time", None)
-    if isinstance(time, list):
-        time = tuple(time)
-    if isinstance(time, tuple) and len(time) >= 2:
-        return (int(time[0]), int(time[1]))
-    return None
-
-
-def _segment_duration(segment) -> int:
-    duration = _segment_attr(segment, "duration")
-    return int(duration or 0)
-
-
-def _segment_airline_code(segment) -> str | None:
-    if isinstance(segment, dict):
-        return segment.get("flight_number_airline_code")
-    return getattr(segment, "flight_number_airline_code", None)
-
-
-def _segment_flight_number(segment) -> str | None:
-    if isinstance(segment, dict):
-        return segment.get("flight_number_numeric") or segment.get("flight_number")
-    return getattr(segment, "flight_number_numeric", None) or getattr(segment, "flight_number", None)
-
-
-def _segment_departure(segment):
-    return _segment_attr(segment, "departure")
-
-
-def _segment_arrival(segment):
-    return _segment_attr(segment, "arrival")
 
 
 def _build_booking_itinerary(choice: FlightInformation) -> dict | None:
@@ -123,10 +58,9 @@ def _to_mcp_passengers(passengers: int) -> dict[str, int]:
     }
 
 
-def _fetch_booking_url_for_choice(
-    choice: FlightInformation,
-    flight_query: FlightQuery,
-) -> str | None:
+def fetch_booking_url_for_choice(choice: FlightInformation, flight_query: FlightQuery) -> str | None:
+    if choice.get("booking_url"):
+        return choice["booking_url"]
     itinerary = _build_booking_itinerary(choice)
     if not itinerary:
         return None
@@ -261,110 +195,11 @@ def _compute_rank_score(
     return 0.55 * price_norm + 0.30 * duration_norm + direct_penalty + airline_penalty
 
 
-def _attach_booking_url(
-    choice: FlightInformation,
-    flight_query: FlightQuery,
-    progress_id: str | None = None,
-    progress_label: str | None = None,
-) -> FlightInformation:
-    if is_progress_cancelled(progress_id):
-        return choice
-    if choice.get("booking_url"):
-        return choice
-
-    if progress_id and progress_label:
-        emit_progress(
-            progress_id,
-            "preparing_results",
-            f"Fetching booking link for {progress_label}...",
-        )
-
-    booking_url = _fetch_booking_url_for_choice(choice, flight_query)
-    return {**choice, "booking_url": booking_url}
-
-
-def fetch_booking_url_for_choice(choice: FlightInformation, flight_query: FlightQuery) -> str | None:
-    return _attach_booking_url(choice, flight_query).get("booking_url")
-
-
-def _bounded_concurrency(task_count: int, max_concurrency: int) -> int:
-    return max(1, min(task_count, max_concurrency))
-
-
-def _attach_booking_urls_in_parallel(
-    choices: list[FlightInformation],
-    flight_query: FlightQuery,
-    *,
-    max_concurrency: int = DEFAULT_MAX_BOOKING_URL_FETCH_CONCURRENCY,
-    progress_id: str | None = None,
-) -> list[FlightInformation]:
-    if not choices:
-        return choices
-
-    ordered_choices: list[FlightInformation | None] = [None] * len(choices)
-    worker_count = _bounded_concurrency(len(choices), max_concurrency)
-    completed_count = 0
-
-    with ThreadPoolExecutor(max_workers=worker_count) as executor:
-        future_to_index = {}
-        for idx, choice in enumerate(choices):
-            task_context = copy_request_context()
-            future = executor.submit(
-                task_context.run,
-                _attach_booking_url,
-                choice,
-                flight_query,
-                progress_id,
-                f"{choice['from_airport']} -> {choice['to_airport']}",
-            )
-            future_to_index[future] = idx
-
-        for future in as_completed(future_to_index):
-            idx = future_to_index[future]
-            try:
-                ordered_choices[idx] = future.result()
-                if progress_id:
-                    completed_count += 1
-                    emit_progress(
-                        progress_id,
-                        "preparing_results",
-                        f"Finished booking link check for {choices[idx]['from_airport']} -> {choices[idx]['to_airport']} ({completed_count}/{len(choices)})...",
-                    )
-            except Exception:
-                logger.warning("Booking URL attachment failed", exc_info=True)
-                ordered_choices[idx] = choices[idx]
-
-    return [choice for choice in ordered_choices if choice is not None]
-
-
 def _keep_best_option_per_destination(choices: list[FlightInformation]) -> list[FlightInformation]:
     best_by_destination: dict[str, FlightInformation] = {}
     for choice in choices:
         best_by_destination.setdefault(choice["to_airport"], choice)
     return list(best_by_destination.values())
-
-
-def _log_choice_segments(prefix: str, segments: list) -> None:
-    for idx, segment in enumerate(segments, 1):
-        departure = _segment_departure(segment)
-        arrival = _segment_arrival(segment)
-        logger.debug(
-            "    Leg %d:\n"
-            "      %s -> %s\n"
-            "      depart: %s %s\n"
-            "      arrive: %s %s\n"
-            "      duration: %s min\n"
-            "      flight_no: %s",
-            idx,
-            _airport_code(_segment_attr(segment, "from_airport")),
-            _airport_code(_segment_attr(segment, "to_airport")),
-            _date_value(departure),
-            _time_value(departure),
-            _date_value(arrival),
-            _time_value(arrival),
-            _segment_duration(segment),
-            _segment_flight_number(segment),
-        )
 
 
 def filter_flights_node(state: AgentState) -> AgentState:

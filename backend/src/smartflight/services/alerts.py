@@ -122,14 +122,6 @@ def mark_alert_expired(alert_id: str) -> None:
         record.status = "expired"
 
 
-def mark_alert_cancelled(alert_id: str) -> None:
-    with _lock:
-        record = _alerts.get(alert_id)
-        if record is None:
-            return
-        record.status = "cancelled"
-
-
 def cancel_active_alerts(session_id: str, email: str | None = None) -> int:
     normalized_email = (email or "").strip().lower()
     cancelled = 0

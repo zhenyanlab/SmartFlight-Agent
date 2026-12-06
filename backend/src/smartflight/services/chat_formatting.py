@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-
 
 def _extract_booking_url(choice: dict) -> str | None:
     """Normalize booking URL fields from different flight result shapes."""
@@ -85,22 +83,6 @@ def _extract_stop_details_from_segments(segments: list) -> tuple[int, list[str],
     return stop_count, stop_airports, _build_stops_label(stop_count, stop_airports)
 
 
-def _parse_stops_label(stops: str | None) -> tuple[int, list[str], str]:
-    normalized = (stops or "").strip()
-    if not normalized or re.search(r"^direct$", normalized, re.IGNORECASE):
-        return 0, [], "Direct"
-
-    match = re.match(r"^(\d+)\s*stop", normalized, re.IGNORECASE)
-    stop_count = int(match.group(1)) if match else 1
-
-    airports_match = re.search(r"\(([^)]+)\)", normalized)
-    stop_airports = []
-    if airports_match:
-        stop_airports = [part.strip() for part in airports_match.group(1).split(",") if part.strip()]
-
-    return stop_count, stop_airports, _build_stops_label(stop_count, stop_airports)
-
-
 def _process_flight_segments(segments: list, airlines_list: list, duration: int) -> dict | None:
     """Process a list of flight segments into a single FlightLeg dictionary."""
     if not segments:
@@ -130,25 +112,6 @@ def _process_flight_segments(segments: list, airlines_list: list, duration: int)
         "stops": stops,
         "stopCount": stop_count,
         "stopAirports": stop_airports,
-    }
-
-
-def _normalize_demo_leg(leg: dict) -> dict:
-    stop_count = leg.get("stopCount")
-    stop_airports = leg.get("stopAirports")
-
-    if stop_count is not None or stop_airports is not None:
-        normalized_stop_count = int(stop_count or 0)
-        normalized_stop_airports = [str(code).strip() for code in (stop_airports or []) if str(code).strip()]
-        normalized_stops = _build_stops_label(normalized_stop_count, normalized_stop_airports)
-    else:
-        normalized_stop_count, normalized_stop_airports, normalized_stops = _parse_stops_label(leg.get("stops"))
-
-    return {
-        **leg,
-        "stops": normalized_stops,
-        "stopCount": normalized_stop_count,
-        "stopAirports": normalized_stop_airports,
     }
 
 
@@ -189,20 +152,4 @@ def format_graph_flight(choice: dict, index: int) -> dict:
         "tripType": trip_type,
         "legs": legs,
         "bookingUrl": _extract_booking_url(choice),
-    }
-
-
-def format_demo_flight(flight: dict) -> dict:
-    """Normalize a demo flight into the API response shape."""
-    legs = [_normalize_demo_leg(leg) for leg in flight.get("legs", [])]
-    trip_type = flight.get("tripType")
-    if not trip_type:
-        trip_type = "round_trip" if len(legs) == 2 else ("multi_city" if len(legs) > 2 else "one_way")
-
-    return {
-        "id": flight["id"],
-        "price": flight["price"],
-        "tripType": trip_type,
-        "legs": legs,
-        "bookingUrl": None,
     }

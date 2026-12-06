@@ -22,7 +22,7 @@ class FlightQueryExtraction(BaseModel):
     followup_question: Optional[str] = None
     trip: Optional[Literal["one_way", "round_trip"]]
     # The same model that resolves the airport also determines the user's scope.
-    origin_scope: Literal["city", "restricted", "unknown"] = "unknown"
+    origin_scope: Literal["city", "allowed_list", "restricted", "unknown"] = "unknown"
     alternative_origins: list[str] | None = None
     from_airport: Optional[str]
     from_airport_source: Optional[Literal["explicit", "previous", "context", "missing"]]
@@ -313,11 +313,12 @@ Return the fully merged final query state.
 
     if merged:
         system_prompt += """
-Resolve the scope of the departure airport. Set origin_scope=city only when the user allows
-any airport serving the departure city. For a named or restricted airport set restricted and
-leave alternative_origins empty. When uncertain use unknown and no alternatives.
-For city-wide requests list other eligible commercial departure airport IATA codes in
-alternative_origins. Include only airports serving that same city, respecting all exclusions.
+Resolve departure airport permissions from the original request and confirmed conditions.
+When the user permits multiple named airports (even conditionally), set origin_scope=allowed_list.
+Use their preferred airport first and list only the other permitted codes in alternative_origins.
+A preference is not an exclusive restriction. When any same-city airport is acceptable, use city
+and list other eligible commercial airports. When only one airport is allowed, use restricted.
+For restricted or unknown scope leave alternatives empty. Respect all exclusions.
 Never use a neighboring city. A code selected by the system on a previous turn is not a user restriction.
 The current merged flight conditions below override stale history. Convert supplied cities into
 appropriate IATA codes, including all relevant destination airports. Do not ask for fields already
@@ -454,7 +455,7 @@ alone does not confirm a round trip. Retain explicit airport restrictions. Ignor
         "is_multi_destination": bool(extraction.is_multi_destination) or len(to_airports) > 1,
         "description_of_recommendation": extraction.description_of_recommendation,
     }
-    if extraction.origin_scope == "city":
+    if extraction.origin_scope in ("city", "allowed_list"):
         flight_query["alternative_origins"] = [
             code for code in _normalize_iata_codes(extraction.alternative_origins)
             if code != from_airport and code not in to_airports

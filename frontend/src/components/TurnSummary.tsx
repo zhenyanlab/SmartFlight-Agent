@@ -44,7 +44,7 @@ export function TurnSummary({run,previous,steps,suggest,more}:Props){
   const selected=(tool:string)=>routes.some(x=>x.tool===tool&&x.selected)
   const dates=[info?.arrival,info?.departure].filter(Boolean).join(' 至 ')
   const direct=[
-    selected('graph.invoke')&&'核对'+[info?.origin,city].filter(Boolean).join('到')+'的航班条件'+(dates?'，按 '+dates+' 查票':'，缺少必要条件时先询问')+'。',
+    selected('flight.search')&&'核对'+[info?.origin,city].filter(Boolean).join('到')+'的航班条件'+(dates?'，按 '+dates+' 查票':'，缺少必要条件时先询问')+'。',
     selected('POST /api/hotels')&&'按 '+dates+' 查'+city+'住宿'+(info?.stars?'，只看'+info.stars+'星':'')+(info?.nightly_budget?'，每晚不超过 '+info.nightly_budget+' '+info.currency:'')+'。',
     selected('sights.search')&&!route?.input.days&&('在文旅部名录中匹配'+city+'，列出评定年份和来源。'+(route?.input.only_5a?'':'另列附近普通景点。'))
   ].filter(Boolean)
@@ -72,7 +72,7 @@ export function TurnSummary({run,previous,steps,suggest,more}:Props){
   const reflection=!run.done?'等本轮完成后再核对。':stopped?'已停止查询。':issues.length?brief(issues.join('。'),110):checks.length?checks.map(x=>x.label+' '+x.state).join(' · '):'未收到模型复核。'
   const fallbackNext=''
   const suggestions=(steps.find(s=>s.name==='review.publish')?.output?.reviews??[]) as {next_action?:string}[]
-  const next=ask||suggestions.find(x=>x.next_action)?.next_action||run.done&&audit?.next_action||(run.done&&selected('graph.invoke')&&!flights.length?'保留其他条件，重新查询航班。如果仍没有方案，请说明是接口异常、缺少条件，还是没有匹配结果。':fallbackNext)
+  const next=ask||suggestions.find(x=>x.next_action)?.next_action||run.done&&audit?.next_action||(run.done&&selected('flight.search')&&!flights.length?'保留其他条件，重新查询航班。如果仍没有方案，请说明是接口异常、缺少条件，还是没有匹配结果。':fallbackNext)
   const previousAudit=previous?.events.filter(e=>e.detail?.name==='VisitReview'&&e.detail.output?.validated).pop()?.detail?.output?.validated as Audit|undefined
   const change=paused?'本轮只确认抵达和游览日期，未重新选点。':previousAudit&&audit&&place(run)&&place(previous!)===place(run)?
     (previousAudit.route===audit.route?'主要路线未变。':'上轮 · '+previousAudit.route+'\n本轮 · '+audit.route+'\n')+
@@ -81,14 +81,14 @@ export function TurnSummary({run,previous,steps,suggest,more}:Props){
   const verdict=audit?({consistent:'未发现明确冲突',uncertain:'仍需核实',conflict:'存在冲突'}[audit.status]+' · '+audit.finding):''
   const adjustment=repaired?'首次发现 · '+audits[0]?.finding+'\n已发起一次重排。\n':''
   const incomplete=[
-    selected('graph.invoke')&&!flights.length?'航班未返回方案。'+brief(r?.reply||'',90):'',
+    selected('flight.search')&&!flights.length?'航班未返回方案。'+brief(r?.reply||'',90):'',
     selected('POST /api/hotels')&&!hotels.length?'住宿未返回报价。'+brief(r?.hotel_summary||'',90):'',
     selected('sights.search')&&places&&!places.official.length&&!places.nearby.length&&!places.extra?.length?'景点没有可展示的条目。'+(places.note||''):''
   ].filter(Boolean)
   const finalReview=ask?'等待答复。'+ask:reviewFailed?adjustment+'路线复核失败，不能确认满足要求。':audit?adjustment+verdict:reflection
   const outcome=ask&&!days.length?'等待补充条件。'+(flights.length||hotels.length?results.join(' · '):''):audit&&r?(days.length?audit.route:'未发布路线，仍有冲突。')+
     ([hotels.length?hotels.length+' 份酒店报价，预订状态待确认。':r.hotel_summary,flights.length?flights.length+' 个航班方案。':'',r.reply].filter(Boolean).map(x=>'\n'+brief(x,80)).join('')):result
-  const labels:Record<string,string>={ReAct:'选择下一步','todos.publish':'更新任务清单',Trip:'解析本轮要求',TripPlan:'制定全局计划','plan.publish':'确认任务与分支',TripReflection:'逐项反思','review.publish':'汇总复核','trip.invoke':'统一调度','graph.invoke':'航班流程','POST /api/hotels':'查询酒店','visit.invoke':'景点决策',Screening:'逐项筛选','Wikipedia keyword':'关键词补查',VisitPlan:'制定查询计划','文旅部 POST /scenicspot':'查询文旅部名录','Nominatim /search':'定位查询中心','Wikipedia geosearch':'检索附近条目',RouteDays:'按名单编排行程',VisitReview:'对照要求复核'}
+  const labels:Record<string,string>={ReAct:'选择下一步','todos.publish':'更新任务清单',Trip:'解析本轮要求',TripPlan:'制定全局计划','plan.publish':'确认任务与分支',TripReflection:'逐项反思','review.publish':'汇总复核','trip.invoke':'统一调度','flight.search':'航班流程','POST /api/hotels':'查询酒店','visit.invoke':'景点决策',Screening:'逐项筛选','Wikipedia keyword':'关键词补查',VisitPlan:'制定查询计划','文旅部 POST /scenicspot':'查询文旅部名录','Nominatim /search':'定位查询中心','Wikipedia geosearch':'检索附近条目',RouteDays:'按名单编排行程',VisitReview:'对照要求复核'}
   const timeline=steps.filter(s=>Object.prototype.hasOwnProperty.call(labels,s.name)).map((s,i)=>
     (i+1)+'. '+labels[s.name]+' · '+(s.status==='error'?'失败':s.ms!=null?s.ms+' ms':run.done?'未记录耗时':'等待返回'))
   // Use the actual structured stop keys. Do not infer visits or aliases from prose.

@@ -47,7 +47,7 @@ def test_call_error_and_isolation():
         progress.unregister_progress_queue("two")
 
 
-def test_node_delta_parent_and_branch():
+def test_node_delta_and_parent():
     q=progress.register_progress_queue("graph-test")
     try:
         def update(state):
@@ -56,11 +56,9 @@ def test_node_delta_parent_and_branch():
             return {"flight_query":{"from_airport":"PEK"}}
         with trace.bind("graph-test"):
             trace.node("extract_query",update)({"progress_id":"PRIVATE","flight_query":None})
-            trace.branch("route",lambda state:"search_flights")({})
-        events=[q.get_nowait()["detail"] for _ in range(6)]
+        events=[q.get_nowait()["detail"] for _ in range(4)]
         assert events[1]["parent"]==events[0]["id"]
         assert events[3]["output"]["changes"]["flight_query"]["after"]["from_airport"]=="PEK"
-        assert events[-1]["output"]["next"]=="search_flights"
         assert "PRIVATE" not in json.dumps(events)
     finally:
         progress.unregister_progress_queue("graph-test")

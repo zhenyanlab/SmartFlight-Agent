@@ -1,26 +1,7 @@
 from unittest.mock import Mock
 
 import httpx
-from langgraph.graph import StateGraph, START, END
-
-from smartflight.agent.agent import IntentMemory
-from smartflight.agent.state import AgentState
 from smartflight.services import sights, travel
-
-
-def test_graph_returns_current_rows_but_never_checkpoints_them():
-    memory = IntentMemory()
-    builder = StateGraph(AgentState)
-    answers = iter([[{"price": 42, "airlines": ["UNIQUE_PROVIDER_ROW"]}], []])
-    builder.add_node("search", lambda state: {"flight_choices": next(answers)})
-    builder.add_edge(START, "search")
-    builder.add_edge("search", END)
-    graph = builder.compile(checkpointer=memory)
-    config = {"configurable": {"thread_id": "repeat"}}
-    assert graph.invoke({"flight_query": {"from_airport": "PEK"}}, config)["flight_choices"]
-    assert graph.get_state(config).values["flight_query"]["from_airport"] == "PEK"
-    assert "UNIQUE_PROVIDER_ROW" not in repr((memory.storage, memory.writes, memory.blobs))
-    assert graph.invoke({"user_input": "再查"}, config)["flight_choices"] == []
 
 
 def test_same_place_requeries_all_sources_and_failure_never_replays(monkeypatch):

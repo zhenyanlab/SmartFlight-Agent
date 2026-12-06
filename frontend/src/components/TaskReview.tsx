@@ -7,7 +7,7 @@ type Task={service:Key;ready:boolean;action:string;criterion:string;source:strin
 type Review={reviewed?:boolean;service:Key;state:string;count:number;finding:string;next_action:string;source:string}
 const names={flights:'机票',hotels:'酒店',sights:'景点',route:'行程'}
 const units={flights:'个方案',hotels:'份报价',sights:'条候选',route:'天路线'}
-const entry={flights:'graph.invoke',hotels:'POST /api/hotels',sights:'sights.search',route:'visit.invoke'}
+const entry={flights:'flight.search',hotels:'POST /api/hotels',sights:'sights.search',route:'visit.invoke'}
 export function taskReport(steps:Step[],done=false){
   const tasks=(steps.find(s=>s.name==='plan.publish')?.output?.tasks??[]) as Task[]
   const reviews=(steps.find(s=>s.name==='review.publish')?.output?.reviews??[]) as Review[]
@@ -15,9 +15,13 @@ export function taskReport(steps:Step[],done=false){
   const plans=steps.filter(s=>s.name==='todos.publish'&&s.output?.todos)
   const rows=tasks.map(t=>{
     const key=t.service
-    const start=steps.find(s=>s.name===entry[key])
+    const start=steps.find(s=>s.name===entry[key] || (key==='hotels' && s.name==='模拟 POST /api/mock/hotels'))
     const review=reviews.find(r=>r.service===key)
-    const attempts=calls.filter(s=>s.kind==='MCP'?key==='flights':s.name==='POST /api/hotels'?key==='hotels':key==='sights')
+    const attempts=calls.filter(s=>{
+      if(s.kind==='MCP'||['模拟 search_flights','模拟 search_return_flights'].includes(s.name))return key==='flights'
+      if(['POST /api/hotels','模拟 POST /api/mock/hotels'].includes(s.name))return key==='hotels'
+      return key==='sights'
+    })
     const failed=attempts.filter(s=>s.status==='error').length
     const skipped=steps.find(s=>s.name==='dispatch.choose'&&s.output?.action==='skip'&&s.output.skip_service===key)?.output
     const status=skipped?'已跳过':!t.ready?'待补充':!start?(done?'未启动':'等待执行'):start.status==='error'?'执行异常':start.ms==null?(done?'未完成':'执行中'):review?.state||'已执行'
@@ -34,7 +38,7 @@ export function taskReport(steps:Step[],done=false){
   const decisions=steps.flatMap(s=>{
     const o=s.output
     if(!o)return []
-    if(s.name==='todos.publish'&&Array.isArray(o.todos))return [(s===plans[0]?'初始计划':'更新计划')+' · '+o.todos.map((t:{content:string;status:string})=>(t.status==='completed'?'✓ ':t.status==='in_progress'?'进行中 · ':'')+t.content).join(' → ')]
+    if(s.name==='todos.publish'&&Array.isArray(o.todos))return [(s===plans[0]?'初始计划':'更新计划')+' · '+o.todos.map((t:{content:string;status:string})=>(t.status==='completed'?'✓ ':t.status==='in_progress'?(done?'当时执行 · ':'进行中 · '):'')+t.content).join(' → ')]
     if(s.name==='dispatch.choose'&&o.action)return [(labels[String(o.action)]||String(o.action))+(o.airport?' '+o.airport:'')+(o.skip_service?labels[String(o.skip_service)]:'')+(o.keyword?'「'+o.keyword+'」':'')+' · '+o.reason+(o.question?' '+o.question:'')]
     if(s.name==='dispatch.observe'&&o.summary)return ['返回 · '+o.summary+(o.detail?' · '+String(o.detail).slice(0,90):'')]
     return []

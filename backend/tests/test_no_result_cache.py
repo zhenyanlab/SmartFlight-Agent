@@ -1,8 +1,5 @@
-"""Run with either checkout's backend Python using -m pytest test_no_result_cache.py."""
 from uuid import uuid4
-from langgraph.graph import StateGraph, START, END
-from smartflight.agent.agent import memory
-from smartflight.agent.state import AgentState
+from smartflight.services import nlu
 from smartflight.routers import chat
 from smartflight.services import booking
 
@@ -23,24 +20,19 @@ def test_no_result_cache(tmp_path, monkeypatch):
                  airlines=["CA"], flights=[segment], duration=180, is_direct=True,
                  outbound_selection_handle=marker)
     answers = iter([[offer], [dict(offer, price=620)], []])
-    saver = type(memory)()
-    builder = StateGraph(AgentState)
-    def provider(state):
-        return {"flight_choices": next(answers)}
-    builder.add_node("provider", provider)
-    builder.add_edge(START, "provider")
-    builder.add_edge("provider", END)
-    graph = builder.compile(checkpointer=saver)
-    config = {"configurable": {"thread_id": sid}}
+    monkeypatch.setattr(nlu.settings, "OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(nlu, "_extract_conditions", lambda state: state.update(flight_query=query))
+    monkeypatch.setattr(nlu, "search_flights_node", lambda state: {"flight_choices": next(answers)})
+    monkeypatch.setattr(nlu, "filter_flights_node", lambda state: {})
     leaks = set()
     for expected in ([500], [620], []):
-        state = graph.invoke({"flight_query":query, "user_input":"北京到绵阳"}, config)
+        state = nlu.run_flight_search("北京到绵阳", session_id=sid)
         events = list(chat._iter_response_events(state, "北京到绵阳", sid))
         response = next(e["data"] for e in events if e["type"] == "completed")
         assert [f.price for f in response.flights or []] == expected
-        assert graph.get_state(config).values["flight_query"] == query
+        assert nlu._history[sid][-1]["flight_query"] == query
         for name, data in [
-            ("LangGraph", (saver.storage, saver.writes, saver.blobs)),
+            ("flight conditions", nlu._history[sid]),
             ("booking memory", (getattr(booking, "_result_sets_by_session", {}),
                                 getattr(booking, "_queries", {}))),
         ]:

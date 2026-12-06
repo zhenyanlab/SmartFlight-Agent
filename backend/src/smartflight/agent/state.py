@@ -1,5 +1,4 @@
-from langgraph.channels import UntrackedValue
-from typing import Annotated, Any, NotRequired, TypedDict, Optional, List, Literal
+from typing import Any, NotRequired, TypedDict, Optional, List, Literal
 
 class FlightQuery(TypedDict):
     trip: Literal["one_way", "round_trip"]
@@ -67,6 +66,6 @@ class AgentState(TypedDict):
     flight_preference: Optional[FlightPreference]  # Extracted user preferences
     alert_request: Optional[dict]                  # Email alert request metadata from conversation
     flight_warning: NotRequired[Optional[str]]
-    flight_choices: Annotated[Optional[List[FlightInformation]], UntrackedValue(list)]
+    flight_choices: Optional[List[FlightInformation]]
     error_message: Optional[str]                   # Node error message (e.g. missing origin)
     history: Optional[List[dict]]                  # history of turns

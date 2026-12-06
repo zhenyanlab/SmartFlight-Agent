@@ -25,8 +25,8 @@ TOOLS = [
     ("Nominatim /search", "HTTP", "目的地定位", ["q","format","limit"]),
     ("Wikipedia geosearch", "HTTP", "附近百科地点", ["gscoord","gsradius","gslimit"]),
     ("POST /api/hotels", "HTTP", "酒店服务 · 本机 8002", ["city","arrival","departure","adults","currency","budget","stars"]),
-    ("graph.invoke", "LangGraph", "航班工作流", ["user_input","user_context"]),
-    ("flight.alternate", "LangGraph", "同城出发机场补查，仅限本轮允许且未查过的机场", ["flight_query","flight_preference"]),
+    ("flight.search", "Python", "航班工作流", ["user_input","user_context"]),
+    ("flight.alternate", "Python", "同城出发机场补查，仅限本轮允许且未查过的机场", ["flight_query","flight_preference"]),
     ("search_flights", "MCP", "航班初查", ["legs","trip_type","passengers","seat","language","currency"]),
     ("search_return_flights", "MCP", "往返匹配", ["outbound_selection_handle","legs","trip_type","passengers","seat","language","currency"]),
     ("resolve_booking_urls", "MCP", "解析预订链接", ["itinerary","legs","trip_type","passengers","seat","language","currency"]),
@@ -163,18 +163,6 @@ def node(name,fn):
                             for key,value in patch.items() if key not in before or before[key]!=value}
             return result
     return run
-
-
-def branch(name,fn):
-    from functools import wraps
-    @wraps(fn)
-    def route(state):
-        with call("分支",name,{"error_message":state.get("error_message"),
-                               "clarification":state.get("clarification")}) as out:
-            target=fn(state)
-            out["next"]=target
-            return target
-    return route
 
 
 def progress_id():

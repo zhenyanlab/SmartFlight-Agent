@@ -28,14 +28,14 @@ function JsonView({title,value}:{title:string;value:unknown}) {
 
 type Step=Detail & {status:Level;at:number}
 const names:Record<string,string>={
-  Trip:'识别旅行需求',RouteDays:'结合景点修订行程',IntentClassification:'判定意图',
+  Trip:'识别旅行需求',RouteDays:'结合景点修订行程',
   FlightQueryExtraction:'提取航班条件',FlightPreferenceExtraction:'提取偏好',
-  recommendation:'组织推荐说明','graph.invoke':'航班工作流','chat.completed':'组装最终回复',
-  intent_guardrail:'意图检查',dispatch_extractions:'分发任务',extract_query:'航班条件',
-  extract_preference:'旅行偏好',join_extractions:'合并状态',search_flights:'查询航班',filter_flights:'筛选排序',
-  route_after_guardrail:'意图分支',route_after_extraction:'条件分支'
+  recommendation:'组织推荐说明','flight.search':'航班工作流','chat.completed':'组装最终回复',
+  extract_query:'航班条件',extract_preference:'旅行偏好',search_flights:'查询航班',filter_flights:'筛选排序',
+  'trip.invoke':'旅行调度','dispatch.choose':'选择工具','dispatch.observe':'观察结果',
+  'plan.publish':'确认计划','todos.publish':'调整计划','review.publish':'发布复核',
+  'flight.alternate':'补查机场','visit.invoke':'编排行程','sights.search':'查询景点'
 }
-const graph=[['intent_guardrail'],['route_after_guardrail'],['dispatch_extractions'],['extract_query','extract_preference'],['join_extractions'],['route_after_extraction'],['search_flights'],['filter_flights']]
 function elapsed(d:Step,done:boolean){return d.ms===undefined?(done?'中断':'执行中'):d.ms+' ms'}
 function Inspector({d,steps,pick,done}:{d:Step;steps:Step[];pick:(id:string)=>void;done:boolean}){
   const parent=steps.find(x=>x.id===d.parent)
@@ -86,7 +86,7 @@ function Workbench({run,history,suggest,tools,unavailable,intent}:{intent:boolea
   const models=steps.filter(d=>d.kind==='LLM')
   const tokens=models.reduce((n,d)=>n+Number((d.output?.usage as {total_tokens?:number})?.total_tokens??0),0)
   const total=Math.max(1,...steps.map(d=>(d.start??0)+(d.ms??0)))
-  const nodes=steps.filter(d=>d.kind==='节点'||d.kind==='分支')
+  const nodes=steps.filter(d=>['LangGraph','节点','HTTP','MCP'].includes(d.kind)||['Trip','TripReflection','flight.search','flight.alternate','sights.search'].includes(d.name))
   const route=steps.find(d=>d.name==='Trip → Python 路由')
   const routes=route?.output?.routes as {tool:string;selected:boolean;rule:string}[]|undefined
   const plain=entries.filter(e=>!e.detail)
@@ -129,14 +129,13 @@ function Workbench({run,history,suggest,tools,unavailable,intent}:{intent:boolea
         <small>清单表示项目配置。实际 MCP 声明见航班请求的 tools/list。机票、酒店和景点每次重新查询，参数不足时先补充条件。</small>
       </>}
       {filter==='执行图'?<>
-        <h3>LangGraph · 航班子图</h3>
-        <p>{nodes.length?'点击已运行节点查看状态变化。两列表示并行分支。':'本轮尚未进入航班子图。灰色节点没有执行记录。'}</p>
-        <div className="flow">{graph.map((row,i)=><div className="layer" key={i}>{row.map(name=>{
-          const d=nodes.find(x=>x.name===name)
-          return <button key={name} disabled={!d} className={d?.status} aria-pressed={!!d&&d.id===chosen?.id} onClick={()=>d&&pick(d.id)}>
-            <b>{names[name]}</b><code>{name}</code>{d?elapsed(d,done):done?'未执行':'未观察到'} {String(d?.output?.next??'')}</button>
-        })}</div>)}</div>
-        <small>酒店和景点由 Python 调度，可在调用链查看。</small>
+        <h3>本轮实际执行顺序</h3>
+        {!nodes.length && <p>等待本轮执行记录。</p>}
+        <div className="flow">{nodes.map(d=><div className="layer" key={d.id}>
+          <button className={d.status} aria-pressed={d.id===chosen?.id} onClick={()=>pick(d.id)}>
+            <b>{names[d.name]??d.name}</b><code>{d.kind}</code>{elapsed(d,done)}
+          </button>
+        </div>)}</div>
       </>:<>
         <input className="findStep" placeholder="搜索步骤、参数名或返回值" aria-label="搜索执行记录" value={query} onChange={e=>{setSelected('');setQuery(e.target.value)}}/>
         {!visible.length&&<p>{!run?'在左侧发送旅行需求，执行记录会实时出现。':'没有匹配的调用。'}</p>}

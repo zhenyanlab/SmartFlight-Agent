@@ -416,7 +416,7 @@ def _run_chat_request_sync(message, user_context, session_id, progress_id=None, 
             sights=trip.sights,only_5a=trip.only_5a,days=len(trip.days))) as out:
         out["tasks"]=tasks
         out["routes"]=[
-            {"tool":"graph.invoke","selected":trip.flights and flight_ready,"rule":"需要机票且行程条件齐全"},
+            {"tool":"flight.search","selected":trip.flights and flight_ready,"rule":"需要机票且行程条件齐全"},
             {"tool":"sights.search","selected":not trip.pending_arrival and want_sights and bool(trip.city),"rule":"sights 或 only_5a 为真，或需要逐日规划"},
             {"tool":"POST /api/hotels","selected":trip.hotels and hotel_ready,
              "rule":"hotels 为真，且城市、入住日、退房日齐全"},
@@ -446,7 +446,7 @@ def _run_chat_request_sync(message, user_context, session_id, progress_id=None, 
     def flight_job(alternate=None):
         try:
             context = dict(user_context or {}, reply_language=trip.reply_language,
-                           original_request=message,
+                           original_request=message, same_trip=trip.same_trip,
                            merged_flight=trip.model_dump(mode="json", include={
                                "origin","city","arrival","departure","adults","one_way",
                                "confirmed_fields","preferences","flight_request"}))
@@ -529,19 +529,8 @@ def _run_flight_only(
         },
     )
     with flight_evidence() as evidence:
-        if alternate is None:
-            result = run_flight_search(message, user_context, session_id, progress_id=progress_id)
-        else:
-            # Reuse only validated parameters and filters. Do not replay a conversation,
-            # issue another alert, or persist an alternate airport as the user's choice.
-            from smartflight.agent.search_flights import search_flights_node
-            from smartflight.agent.filter_flights import filter_flights_node
-            result = dict(alternate, progress_id=progress_id, session_id=session_id, alternate_lookup=True)
-            with trace.call("LangGraph", "flight.alternate", alternate) as out:
-                result.update(trace.node("search_flights", search_flights_node)(result))
-                result.update(trace.node("filter_flights", filter_flights_node)(result))
-                out.update(results=len(result.get("flight_choices") or []),
-                           error=result.get("error_message"))
+        result = run_flight_search(message, user_context, session_id, progress_id=progress_id,
+                                   alternate=alternate)
     attempts = len(evidence["attempts"])
     successes = len(evidence["successes"])
     clarification = result.get("clarification") or {}

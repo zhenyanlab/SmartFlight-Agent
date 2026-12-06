@@ -2,7 +2,7 @@
 cd "${0:A:h}/backend" || exit 1
 export SMARTFLIGHT_SIMULATION="${1:-success}"
 export SMARTFLIGHT_SIM_PORT="${2:-8010}"
-export PYTHONPATH=src
+export PYTHONPATH="$PWD/src"
 exec .venv/bin/python - <<'PY'
 import os
 from getpass import getpass

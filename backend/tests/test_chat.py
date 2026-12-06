@@ -7,144 +7,18 @@ import pytest
 from fastapi.testclient import TestClient
 from fastapi import HTTPException
 
-from smartflight.agent import agent as agent_module
 from smartflight.agent import extract_preference as extract_preference_module
 from smartflight.agent import extract_query as extract_query_module
 from smartflight.agent import filter_flights as filter_flights_module
-from smartflight.agent import guardrail as guardrail_module
 from smartflight.main import app
 from smartflight.routers import chat as chat_router
 from smartflight.services import booking as booking_service
 from smartflight.services import nlu as nlu_service
 from smartflight.services import progress as progress_service
 from smartflight.services import alerts as alert_service
-from smartflight.services.chat_formatting import format_demo_flight, format_graph_flight
+from smartflight.services.chat_formatting import format_graph_flight
 
 client = TestClient(app)
-
-
-def test_graph_memory_uses_default_json_serializer():
-    """Checkpoint serde should no longer require fast-flight msgpack allowlists."""
-
-    assert agent_module.memory is not None
-    assert agent_module.memory.serde is not None
-
-
-def test_guardrail_treats_short_answer_as_flight_followup(monkeypatch):
-    """Both short and long follow-ups are evaluated with prior context."""
-
-
-    captured_messages = None
-
-    class FakeCompletions:
-        def parse(self, model, messages, response_format):
-            nonlocal captured_messages
-            captured_messages = messages
-            context = "\n".join(message["content"] for message in messages)
-            parsed = response_format(
-                is_flight_related=(
-                    "Pending flight clarification" in context
-                    and messages[-1]["content"] in ("suggest", "Please suggest a few affordable cities")
-                )
-            )
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=parsed))])
-
-    class FakeOpenAIClient:
-        def with_options(self, **kwargs):
-            return self
-
-        def __init__(self, api_key):
-            self.beta = SimpleNamespace(
-                chat=SimpleNamespace(completions=FakeCompletions())
-            )
-
-    monkeypatch.setattr(guardrail_module.settings, "OPENAI_API_KEY", "test-key")
-    monkeypatch.setattr(guardrail_module, "OpenAI", FakeOpenAIClient)
-
-    state = {
-            "session_id": "europe-session",
-            "progress_id": None,
-            "user_input": "suggest",
-            "user_context": {},
-            "flight_query": None,
-            "clarification": {
-                "needed_fields": ["destination_choice"],
-                "question": (
-                    "For Europe, would you like to choose specific cities, "
-                    "or should I suggest 3-5 popular or lower-price cities?"
-                ),
-                "partial_flight_query": {
-                    "from_airport": "SIN",
-                    "destination_scope": "Europe",
-                    "departure_date": "2026-05-02",
-                    "trip": "one_way",
-                },
-                "can_search": False,
-            },
-            "flight_preference": None,
-            "flight_choices": None,
-            "error_message": None,
-            "history": [],
-        }
-    result = guardrail_module.intent_guardrail_node(state)
-    assert result["error_message"] is None
-    assert captured_messages[-1]["content"] == "suggest"
-    state["user_input"] = "Please suggest a few affordable cities"
-    result = guardrail_module.intent_guardrail_node(state)
-    assert result["error_message"] is None
-    assert captured_messages is not None
-    assert "Pending flight clarification" in captured_messages[1]["content"]
-
-
-def test_guardrail_accepts_duration_answer_to_pending_clarification(monkeypatch):
-    """A duration-only reply should not be blocked as unrelated during flight clarification."""
-
-    class FakeCompletions:
-        def parse(self, model, messages, response_format):
-            assert messages[-1]["content"] == "7 days"
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=response_format(is_flight_related=True)))])
-
-    class FakeOpenAIClient:
-        def with_options(self, **kwargs):
-            return self
-
-        def __init__(self, api_key):
-            self.beta = SimpleNamespace(
-                chat=SimpleNamespace(completions=FakeCompletions())
-            )
-
-    monkeypatch.setattr(guardrail_module.settings, "OPENAI_API_KEY", "test-key")
-    monkeypatch.setattr(guardrail_module, "OpenAI", FakeOpenAIClient)
-
-    result = guardrail_module.intent_guardrail_node(
-        {
-            "session_id": "europe-duration-session",
-            "progress_id": None,
-            "user_input": "7 days",
-            "user_context": {},
-            "flight_query": None,
-            "clarification": {
-                "needed_fields": ["departure_date", "return_date_or_duration"],
-                "question": (
-                    "Sure, I need to confirm roughly when you want to depart, "
-                    "how many days you will stay or when you will return."
-                ),
-                "partial_flight_query": {
-                    "destination_scope": "Europe",
-                    "trip": "round_trip",
-                    "passengers": 1,
-                    "seat_classes": "economy",
-                },
-                "can_search": False,
-            },
-            "flight_preference": None,
-            "flight_choices": None,
-            "error_message": None,
-            "history": [],
-        }
-    )
-
-    assert result["error_message"] is None
 
 
 def test_extract_query_turns_suggest_followup_into_europe_destinations(monkeypatch):
@@ -543,7 +417,7 @@ def test_chat_same_origin_destination(monkeypatch):
 def test_chat_returns_clarification_without_error(monkeypatch):
     """Clarification turns should be normal assistant replies, not errors."""
 
-    def fake_run_flight_search(message, user_context, session_id, progress_id=None):
+    def fake_run_flight_search(message, user_context, session_id, progress_id=None, *, alternate=None):
         return {
             "flight_query": None,
             "clarification": {
@@ -664,18 +538,8 @@ def test_run_flight_search_generates_unique_default_session_ids(monkeypatch):
     """NLU service should not fall back to a shared session id."""
     captured_ids: list[str] = []
 
-    def fake_invoke(input_state, config=None):
-        captured_ids.append(config["configurable"]["thread_id"])
-        return {
-            "user_input": input_state["user_input"],
-            "flight_query": None,
-            "flight_preference": None,
-            "error_message": None,
-            "flight_choices": None,
-        }
-
     monkeypatch.setattr(nlu_service.settings, "OPENAI_API_KEY", "test-key")
-    monkeypatch.setattr(nlu_service.graph, "invoke", fake_invoke)
+    monkeypatch.setattr(nlu_service, "_extract_conditions", lambda state: captured_ids.append(state["session_id"]))
 
     nlu_service.run_flight_search("first")
     nlu_service.run_flight_search("second")
@@ -695,8 +559,7 @@ def test_model_failure_does_not_infer_or_execute(monkeypatch, message):
         raise RuntimeError("synthetic model failure")
 
     monkeypatch.setattr(nlu_service.settings, "OPENAI_API_KEY", "test-key")
-    monkeypatch.setattr(nlu_service.graph, "invoke", unavailable)
-    monkeypatch.setattr(nlu_service.graph, "get_state", unavailable)
+    monkeypatch.setattr(nlu_service, "_extract_conditions", unavailable)
     result = nlu_service.run_flight_search(message)
     assert result["error_message"]
     assert not result["flight_query"]
@@ -704,9 +567,7 @@ def test_model_failure_does_not_infer_or_execute(monkeypatch, message):
     assert not result["alert_request"]
 
 
-def test_run_flight_search_seeds_graph_with_checkpointed_memory(monkeypatch):
-    """Successful graph invocations should receive prior query and preference state."""
-
+def test_run_flight_search_preserves_only_conditions(monkeypatch):
     previous_state = {
         "flight_query": {
             "from_airport": "SIN",
@@ -727,26 +588,13 @@ def test_run_flight_search_seeds_graph_with_checkpointed_memory(monkeypatch):
         "error_message": "old error",
     }
 
-    captured_input_state: dict | None = None
-
-    def fake_get_state(config):
-        assert config["configurable"]["thread_id"] == "memory-session"
-        return SimpleNamespace(values=previous_state)
-
-    def fake_invoke(input_state, config=None):
-        nonlocal captured_input_state
-        captured_input_state = input_state
-        return {
-            "user_input": input_state["user_input"],
-            "flight_query": input_state["flight_query"],
-            "flight_preference": input_state["flight_preference"],
-            "error_message": input_state["error_message"],
-            "flight_choices": input_state["flight_choices"],
-        }
-
+    captured_input_state = {}
+    nlu_service._remember("memory-session", dict(previous_state, history=[]))
+    def capture(state):
+        captured_input_state.update(state)
+        state["clarification"] = {"can_search": False}
     monkeypatch.setattr(nlu_service.settings, "OPENAI_API_KEY", "test-key")
-    monkeypatch.setattr(nlu_service.graph, "get_state", fake_get_state)
-    monkeypatch.setattr(nlu_service.graph, "invoke", fake_invoke)
+    monkeypatch.setattr(nlu_service, "_extract_conditions", capture)
 
     result = nlu_service.run_flight_search(
         "also keep it under 500",
@@ -767,7 +615,7 @@ def test_run_flight_search_seeds_graph_with_checkpointed_memory(monkeypatch):
 def test_chat_never_substitutes_demo_results(monkeypatch):
     """An empty provider response must stay empty even for a demo prompt."""
 
-    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None):
+    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None, *, alternate=None):
         return {
             "user_input": message,
             "flight_query": {
@@ -795,7 +643,7 @@ def test_chat_never_substitutes_demo_results(monkeypatch):
 def test_chat_live_results_do_not_eagerly_include_booking_urls(monkeypatch):
     """Live results should defer booking-link resolution until the Book button is clicked."""
 
-    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None):
+    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None, *, alternate=None):
         return {
             "user_input": message,
             "flight_query": {
@@ -1312,63 +1160,11 @@ def test_format_graph_flight_preserves_stop_airports():
     assert leg["stopAirports"] == ["HKG"]
 
 
-def test_format_demo_flight_derives_structured_stop_fields():
-    """Demo flights should expose the same structured stop data as live results."""
-    formatted = format_demo_flight(
-        {
-            "id": "demo-2",
-            "price": 385.0,
-            "legs": [
-                {
-                    "airlineCode": "CX",
-                    "departure": "SIN 14:20",
-                    "arrival": "NRT 21:45",
-                    "duration": "6h 25m",
-                    "duration_minutes": 385,
-                    "stops": "1 stop (HKG)",
-                }
-            ],
-        }
-    )
-
-    leg = formatted["legs"][0]
-    assert leg["stopCount"] == 1
-    assert leg["stopAirports"] == ["HKG"]
-    assert leg["stops"] == "1 stop (HKG)"
-
-def test_format_demo_flight_prefers_structured_stop_fields_over_legacy_label():
-    """Demo leg normalization should not keep conflicting legacy and structured stop data."""
-    formatted = format_demo_flight(
-        {
-            "id": "demo-conflict",
-            "price": 500.0,
-            "legs": [
-                {
-                    "airlineCode": "CX",
-                    "departure": "SIN 14:20",
-                    "arrival": "NRT 21:45",
-                    "duration": "9h 40m",
-                    "duration_minutes": 580,
-                    "stops": "1 stop (HKG)",
-                    "stopCount": 2,
-                    "stopAirports": ["KUL", "BKK"],
-                }
-            ],
-        }
-    )
-
-    leg = formatted["legs"][0]
-    assert leg["stopCount"] == 2
-    assert leg["stopAirports"] == ["KUL", "BKK"]
-    assert leg["stops"] == "2 stops (KUL, BKK)"
-
-
-
 def test_chat_creates_alert_when_no_match_and_email_provided(monkeypatch):
     """Chat should create an email alert when user asks for notification and no flights are found."""
     alert_service.clear_all_alerts()
 
-    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None):
+    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None, *, alternate=None):
         return {
             "flight_query": {
                 "trip": "one_way",
@@ -1411,7 +1207,7 @@ def test_chat_does_not_create_alert_without_flight_query(monkeypatch):
     """Chat should not create alert when notify intent exists but flight query is empty."""
     alert_service.clear_all_alerts()
 
-    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None):
+    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None, *, alternate=None):
         return {
             "flight_query": {},
             "flight_preference": {"max_price": 79.0},
@@ -1440,7 +1236,7 @@ def test_chat_creates_alert_from_previous_session_query(monkeypatch):
     alert_service.clear_all_alerts()
     calls = {"count": 0}
 
-    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None):
+    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None, *, alternate=None):
         calls["count"] += 1
         if calls["count"] == 1:
             return {
@@ -1501,7 +1297,7 @@ def test_chat_creates_alert_from_previous_query_even_when_second_turn_has_error(
     alert_service.clear_all_alerts()
     calls = {"count": 0}
 
-    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None):
+    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None, *, alternate=None):
         calls["count"] += 1
         if calls["count"] == 1:
             return {
@@ -1554,7 +1350,7 @@ def test_chat_never_creates_alert_from_raw_text(monkeypatch):
     alert_service.clear_all_alerts()
     calls = {"count": 0}
 
-    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None):
+    def fake_run_flight_search(message, user_context=None, session_id=None, progress_id=None, *, alternate=None):
         calls["count"] += 1
         if calls["count"] == 1:
             return {
