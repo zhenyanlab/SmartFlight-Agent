@@ -1,5 +1,6 @@
 """SmartFlight API - FastAPI backend."""
 import logging
+import os
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
@@ -12,7 +13,8 @@ from fastapi.staticfiles import StaticFiles
 
 from smartflight.config import settings
 from smartflight.logging_config import clear_request_context, configure_logging, set_request_context
-from smartflight.routers import chat, workspace
+from smartflight.routers import chat, workspace, conversations
+from smartflight.services import persistence
 from smartflight.services.alert_worker import start_alert_worker, stop_alert_worker
 
 configure_logging()
@@ -48,11 +50,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-if simulation.scenario:
-    app.include_router(simulation.router)
-
 app.include_router(workspace.router, prefix=settings.API_PREFIX, tags=["workspace"])
 app.include_router(chat.router, prefix=settings.API_PREFIX, tags=["chat"])
+app.include_router(conversations.router, prefix=settings.API_PREFIX, tags=["conversations"])
 
 
 @app.middleware("http")
@@ -106,6 +106,7 @@ async def log_requests(request: Request, call_next):
 
 @app.on_event("startup")
 def startup_alert_worker() -> None:
+    persistence.initialize()
     if not simulation.scenario:
         start_alert_worker(settings.ALERT_CHECK_INTERVAL_SECONDS)
 
@@ -121,6 +122,6 @@ def health_check():
     return {"status": "ok", "service": "smartflight-api"}
 
 
-frontend_dist = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+frontend_dist = Path(os.environ.get('SMARTFLIGHT_FRONTEND_DIST', Path(__file__).resolve().parents[3] / "frontend" / "dist"))
 if frontend_dist.exists():
     app.mount("/", SPAStaticFiles(directory=frontend_dist, html=True), name="frontend")

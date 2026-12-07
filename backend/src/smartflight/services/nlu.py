@@ -10,7 +10,7 @@ from smartflight.agent.extract_query import extract_query_node
 from smartflight.agent.filter_flights import filter_flights_node
 from smartflight.agent.search_flights import search_flights_node
 from smartflight.config import settings
-from smartflight.services import trace
+from smartflight.services import trace, persistence
 from smartflight.services.progress import ProgressCancelledError
 
 logger = logging.getLogger(__name__)
@@ -21,11 +21,7 @@ _lock = Lock()
 def _remember(session_id, state):
     fields = ("user_input", "flight_query", "clarification", "flight_preference")
     turn = deepcopy({key: state.get(key) for key in fields})
-    with _lock:
-        _history[session_id] = [*state["history"], turn][-5:]
-        _history.move_to_end(session_id)
-        if len(_history) > 256:
-            _history.popitem(last=False)
+    persistence.state_put(session_id, 'flights', [*state['history'], turn][-5:])
 
 
 def _extract_conditions(state):
@@ -35,27 +31,28 @@ def _extract_conditions(state):
     state.update(preferences)
 
 
-def run_flight_search(message, user_context=None, session_id=None, progress_id=None, *, alternate=None):
+def run_flight_search(message, user_context=None, session_id=None, progress_id=None, *, alternate=None, parameters=None):
     if not settings.llm_enabled:
         return {"error_message": "当前没有可用的语义模型，本轮未发起查询。请配置模型后重试。",
                 "flight_query": None, "flight_choices": [], "alert_request": None, "clarification": None}
 
     session_id = session_id or f"chat-{uuid4()}"
     context = user_context or {}
-    with _lock:
-        if alternate is None and not context.get("same_trip", True):
-            _history.pop(session_id, None)
-        history = deepcopy(_history.get(session_id, [])) if alternate is None else []
+    history = persistence.state_get(session_id, 'flights', []) if alternate is None and context.get('same_trip', True) else []
     previous = history[-1] if history else {}
     state = dict(session_id=session_id, progress_id=progress_id, user_input=message,
                  user_context=context, history=history, flight_query=previous.get("flight_query"),
                  clarification=previous.get("clarification"), flight_preference=previous.get("flight_preference"),
                  alert_request=None, flight_warning=None, error_message=None, flight_choices=None)
     name = "flight.search" if alternate is None else "flight.alternate"
-    args = dict(user_input=message, user_context=context) if alternate is None else alternate
+    args = parameters if parameters is not None else dict(user_input=message, user_context=context) if alternate is None else alternate
     try:
         with trace.call("Python", name, args) as out:
-            if alternate is None:
+            if parameters is not None:
+                # Reuse the calling model's typed arguments; no second semantic extraction.
+                state.update(parameters, clarification=None)
+                _remember(session_id, state)
+            elif alternate is None:
                 _extract_conditions(state)
                 _remember(session_id, state)
             else:

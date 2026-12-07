@@ -17,20 +17,20 @@ def model_for(default):
 from . import trace
 
 
-def extract(client, *, model, messages, response_format, app_messages=False):
+def extract(client, *, model, messages, response_format, app_messages=False, thinking=False):
     if app_messages:
         from openai import APIConnectionError
         from . import live_retry
         # Retry only this model request. Disable SDK retries to avoid multiplying attempts.
         client = client.with_options(max_retries=0)
         return live_retry.lookup(response_format.__name__,
-            lambda: _extract_once(client, model, messages, response_format, app_messages),
+            lambda: _extract_once(client, model, messages, response_format, app_messages, thinking),
             retryable=lambda exc: isinstance(exc, APIConnectionError) or
                 getattr(exc, "status_code", None) in (408, 425, 429, 500, 502, 503, 504))
-    return _extract_once(client, model, messages, response_format, app_messages)
+    return _extract_once(client, model, messages, response_format, app_messages, thinking)
 
 
-def _extract_once(client, model, messages, response_format, app_messages):
+def _extract_once(client, model, messages, response_format, app_messages, thinking=False):
     deepseek = bool(settings.DEEPSEEK_API_KEY)
     model = model_for(model)
     schema = response_format.model_json_schema()
@@ -41,13 +41,13 @@ def _extract_once(client, model, messages, response_format, app_messages):
     args["provider"] = "DeepSeek" if deepseek else "OpenAI"
     args["endpoint"] = "chat.completions"
     if deepseek:
-        args["extra_body"] = {"thinking":{"type":"disabled"}}
+        args["extra_body"] = {"thinking":{"type":"enabled" if thinking else "disabled"}}
     args["response_format"] = "json_object" if deepseek else "structured parse"
     with trace.call("LLM", response_format.__name__, args) as out:
         if deepseek:
             result = client.chat.completions.create(
-                model=model, messages=messages, response_format={"type":"json_object"},
-                extra_body=args["extra_body"])
+                model=model, messages=messages, response_format={"type":"json_object"}, temperature=0,
+                extra_body=args["extra_body"], **({'reasoning_effort':'low'} if thinking else {}))
             trace.model_result(out,result)
             parsed = response_format.model_validate_json(result.choices[0].message.content or "")
         else:

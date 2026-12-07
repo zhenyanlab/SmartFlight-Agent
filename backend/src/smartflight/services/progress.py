@@ -16,14 +16,21 @@ class ProgressCancelledError(RuntimeError):
 class ProgressSession:
     queue: Queue[dict[str, Any]] = field(default_factory=Queue)
     cancelled: Event = field(default_factory=Event)
+    sink: Any = None
+
+    def publish(self, event):
+        if self.sink:
+            self.sink(event)
+        else:
+            self.queue.put(event)
 
 
 _progress_sessions: dict[str, ProgressSession] = {}
 _lock = Lock()
 
 
-def register_progress_queue(session_id: str) -> Queue[dict[str, Any]]:
-    session = ProgressSession()
+def register_progress_queue(session_id: str, sink=None) -> Queue[dict[str, Any]]:
+    session = ProgressSession(sink=sink)
     with _lock:
         _progress_sessions[session_id] = session
     return session.queue
@@ -70,7 +77,7 @@ def emit_progress(session_id: str | None, stage: str, message: str) -> None:
     if session is None or session.cancelled.is_set():
         return
 
-    session.queue.put(
+    session.publish(
         {
             "type": "progress",
             "stage": stage,
@@ -89,7 +96,7 @@ def emit_completed(session_id: str | None, data: dict[str, Any]) -> None:
     if session is None or session.cancelled.is_set():
         return
 
-    session.queue.put(
+    session.publish(
         {
             "type": "completed",
             "data": data,
@@ -107,7 +114,7 @@ def emit_error(session_id: str | None, message: str) -> None:
     if session is None or session.cancelled.is_set():
         return
 
-    session.queue.put(
+    session.publish(
         {
             "type": "error",
             "message": message,
@@ -126,4 +133,4 @@ def emit_activity(session_id: str | None, message: str, *, status: str = "info",
         event = dict(type="activity", message=message, status=status, summary=summary)
         if detail is not None:
             event["detail"] = detail
-        session.queue.put(event)
+        session.publish(event)

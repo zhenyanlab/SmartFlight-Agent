@@ -9,7 +9,7 @@ import httpx
 from . import simulation
 from openai import OpenAI
 from pydantic import BaseModel, Field, ValidationError, model_validator
-from smartflight.services import llm, trace, trip_conditions, live_retry
+from smartflight.services import llm, trace, trip_conditions, live_retry, persistence
 
 
 class Trip(BaseModel):
@@ -24,15 +24,15 @@ class Trip(BaseModel):
     flights: bool
     hotels: bool
     flight_request: str
-    city: str | None
-    arrival: date | None
-    departure: date | None
+    city: str | None = Field(description='旅游或住宿目的地；“某地三日游”中的某地。不是返程目的地。')
+    arrival: date | None = Field(description='去程或入住的日历日期。明天、周三等相对日期依据当前日期解析，不能仅因是相对表述而留空。')
+    departure: date | None = Field(description='返程或退房的日历日期。不是去程出发日。明确返程日期时fixed_end=true。')
     adults: int = Field(ge=1, le=6)
     currency: Literal["CNY", "SGD", "USD", "JPY"]
     nightly_budget: int | None
     summary: str
     days: list[str] = Field(default_factory=list)
-    origin: str | None = None
+    origin: str | None = Field(default=None,description='去程出发城市，通常也是往返行程的返回城市。不能把旅游目的地当成出发城市；不明且无法合理推断时留空。')
     stay_nights: int | None = Field(default=None, ge=1, le=89)
     duration_days: int | None = Field(default=None, ge=1, le=90)
     stars: int = Field(default=0, ge=0, le=5)
@@ -45,7 +45,6 @@ class Trip(BaseModel):
     visit_delay: int | None = Field(default=None, ge=0, le=90)
     one_way: bool = False
     same_trip: bool = False
-    duration_update: Literal["keep","set","clear","derive"] = "keep"
     anchor_date: date | None = None
     offset_days: int | None = Field(default=None, ge=-3660, le=3660)
     weekday: int | None = Field(default=None, ge=1, le=7)
@@ -71,8 +70,7 @@ _lock = Lock()
 
 
 def interpret(message, session_id, context):
-    with _lock:
-        previous = _history.get(session_id, [])
+    previous = persistence.state_get(session_id, 'travel', [])
     try:
         today = datetime.now(ZoneInfo(context.get("timeZone") or "Asia/Shanghai")).date()
     except (ValueError, KeyError):
@@ -117,14 +115,14 @@ hotel class (0 if none). Do not confuse guest ratings or national 5A attractions
 Set only_5a only if the user exclusively requests official Chinese 5A sites. For both
 official and nearby results set sights=true and only_5a=false.
 Keep user-stated interests, pace and other constraints in preferences. Never store suggestions there.
-Interpret the latest change semantically. Always supply same_trip, duration_update,
+Interpret the latest change semantically. Always supply same_trip,
 weekday, week_offset, visit_delay, confirm_arrival and one_way. same_trip=true for a
 follow-up or clarification, including brief replies. Return all unchanged conditions too.
-duration_update applies ONLY to this turn. Use set for an explicitly requested duration,
-keep for unchanged duration, clear for cancellation, derive for dates replacing duration.
-When only check-in and checkout dates are given with no separate duration, use derive,
-duration_days=null and fixed_end=true. A one-way flight does not imply a one-day stay.
-If an explicit duration conflicts with dates use set and preserve both for clarification.
+duration_days is the sightseeing duration explicitly requested by the user. Preserve it
+independently of hotel check-in and checkout. A two-day sightseeing itinerary with two
+hotel nights is valid and does not require clarification. Carry unchanged sightseeing
+duration across follow-ups. Leave it null only when unknown or no longer requested.
+A one-way flight does not imply a one-day stay.
 A change in arrival timing alone keeps sightseeing days. For accommodation, always put an explicitly stated number of nights in stay_nights, mark stay_nights confirmed, and carry it across follow-ups unless changed. Never convert nights into duration_days yourself. When only nights are stated leave duration_days null and do not mark it confirmed. If explicit dates replace the stay, clear obsolete nights. When planning, duration_days means sightseeing days, excluding advance arrival.
 visit_delay counts days from arrival to first sightseeing day. Use 1 for an advance evening
 arrival followed by full sightseeing days, 0 for same-day sightseeing, null if unchanged.
@@ -158,12 +156,34 @@ Return pending_arrival=null, visit_start=null and days=[]; application computes 
     old = Trip.model_validate_json(previous[-1]["content"]) if previous else None
     defaults = context.get("profile_defaults")
     profile = [dict(role="user",content=json.dumps({"profile_defaults":defaults},ensure_ascii=False))] if defaults else []
-    prompt += "\nProfile defaults are optional preference data only. Apply only to requested services, never infer authorization, and prioritize the current request."
+    prompt += """\nWhen profile_defaults is present, the user has enabled this saved profile for this conversation.
+Apply its relevant preferences unless the current request or an unchanged temporary trip condition overrides them.
+The profile's stars means HOTEL STAR CLASS, budget means MAXIMUM CNY PER NIGHT, direct means nonstop flights,
+origin means the usual departure city, and interests means travel interests and pace.
+For a requested hotel lookup, carry enabled profile stars into stars, budget into nightly_budget and use CNY
+unless explicitly overridden. A lookup that does not repeat these preferences still uses them.
+Defaults do not authorize extra services. A hotel-only query stays hotel-only; a sightseeing query stays sightseeing-only.
+Do not mark profile-derived values as confirmed_fields, but DO include their effective values in the output fields.
+Absence of profile_defaults means no saved profile is enabled for this conversation."""
+    prompt += """\nRelative dates are supplied dates, not missing facts: resolve them against Today above.
+Write the resolved outbound/check-in date in arrival and the explicit return/check-out date in departure;
+also supply the applicable anchor/offset fields when relevant. Keep departure fixed_end=true for an
+explicit return weekday. Do not put resolved dates only in summary while leaving their fields null.
+Distinguish the city being visited from the city returned to. A return city is not the sightseeing destination.
+When the outbound origin is inferred from the return city, label it as an inference in pending_details;
+do not fabricate a different route in flight_request. Before returning, check that flight_request,
+origin, city, arrival, departure and the user's original sentence describe the same journey.
+Current explicit conditions override prior trip conditions, which override optional profile defaults.
+An unchanged temporary condition persists within the same trip, including after date-only edits;
+profile defaults must not overwrite it merely because they appear again in the context.
+A question about a prior result is NOT a request to stop. Set stop_lookup=false. If this
+session has no such result, express the missing reference in pending_details and ask which
+result the user means; do not invent another session's facts or silently cancel the question."""
     messages = [dict(role="system", content=prompt), *previous, *profile, dict(role="user", content=message)]
-    client = llm.client_for(OpenAI)
+    client = llm.client_for(OpenAI).with_options(timeout=60)
     for attempt in range(2):
         try:
-            trip = llm.extract(client, app_messages=True, model="gpt-5-mini",
+            trip = llm.extract(client, app_messages=True, thinking=True, model="gpt-5-mini",
                                response_format=Trip, messages=messages)
             break
         except ValidationError as exc:
@@ -181,22 +201,18 @@ Return pending_arrival=null, visit_start=null and days=[]; application computes 
     # Never feed a hotel-derived itinerary length or computed checkout back as user input.
     derived = set()
     if trip.hotels and not trip.planning:
-        derived.add("duration_days")
+        if "duration_days" not in trip.confirmed_fields:
+            derived.add("duration_days")
         if trip.stay_nights and not trip.fixed_end:
             derived.add("departure")
-    constraints = trip.model_dump(mode="json", exclude=derived | {"discard_stay_dates","answer_options","stop_lookup","summary","pending_details","days","same_trip","duration_update","weekday","week_offset","confirm_arrival","anchor_date","offset_days"})
-    with _lock:
-        _history[session_id] = (previous + [dict(role="user", content=message[:3000]),
-            dict(role="assistant", content=json.dumps(constraints, ensure_ascii=False))])[-8:]
-        _history.move_to_end(session_id)
-        if len(_history) > 256:
-            _history.popitem(last=False)
+    constraints = trip.model_dump(mode="json", exclude=derived | {"discard_stay_dates","answer_options","stop_lookup","summary","pending_details","days","same_trip","weekday","week_offset","confirm_arrival","anchor_date","offset_days"})
+    persistence.state_put(session_id, 'travel', (previous + [dict(role="user", content=message[:3000]),
+        dict(role="assistant", content=json.dumps(constraints, ensure_ascii=False))])[-8:])
     return trip
 
 
 def recovery_question(session_id):
-    with _lock:
-        previous = _history.get(session_id, [])
+    previous = persistence.state_get(session_id, 'travel', [])
     if previous:
         old = Trip.model_validate_json(previous[-1]["content"])
         question = trip_conditions.questions(old)[0]
@@ -237,13 +253,16 @@ def hotel_result(trip):
             out["mapping"]={"nightly_budget":"budget","arrival / departure":"ISO 日期"}
             out["json"]=args
         def request_quotes():
-            with trace.call("HTTP","模拟 POST /api/mock/hotels" if simulation.scenario else "POST /api/hotels",args) as out:
-                with httpx.Client(timeout=50, trust_env=False) as client:
-                    base = simulation.base if simulation.scenario else "http://127.0.0.1:8002/api"
-                    res=client.post(base + "/hotels",json=args)
-                out["http_status"]=res.status_code
-                res.raise_for_status()
-                rows=res.json()
+            with trace.call("HTTP","测试供应商 POST /hotels" if simulation.scenario else "POST /api/hotels",args) as out:
+                if simulation.scenario:
+                    rows = simulation.request("/hotels", args)
+                    out["http_status"] = 200
+                else:
+                    with httpx.Client(timeout=50, trust_env=False) as client:
+                        res=client.post("http://127.0.0.1:8002/api/hotels",json=args)
+                    out["http_status"]=res.status_code
+                    res.raise_for_status()
+                    rows=res.json()
                 if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
                     raise ValueError("Invalid hotel response")
                 if stars:
@@ -262,9 +281,7 @@ def hotel_result(trip):
 
 
 def recent_requests(session_id):
-    with _lock:
-        return [x["content"] for x in _history.get(session_id, [])
-                if x["role"] == "user"][-4:]
+    return [x['content'] for x in persistence.state_get(session_id, 'travel', []) if x['role']=='user'][-4:]
 
 
 class VisitReview(BaseModel):

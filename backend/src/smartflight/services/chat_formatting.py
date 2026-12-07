@@ -148,7 +148,7 @@ def format_graph_flight(choice: dict, index: int) -> dict:
 
     return {
         "id": f"result-{index}",
-        "price": float(choice.get("price") or 0.0),
+        "price": float(choice.get("price") or 0.0) + float(choice.get("price_2") or 0.0),
         "tripType": trip_type,
         "legs": legs,
         "bookingUrl": _extract_booking_url(choice),

@@ -15,17 +15,17 @@ export function taskReport(steps:Step[],done=false){
   const plans=steps.filter(s=>s.name==='todos.publish'&&s.output?.todos)
   const rows=tasks.map(t=>{
     const key=t.service
-    const start=steps.find(s=>s.name===entry[key] || (key==='hotels' && s.name==='模拟 POST /api/mock/hotels'))
+    const start=steps.find(s=>s.name===entry[key] || (key==='hotels' && ['模拟 POST /api/mock/hotels','测试供应商 POST /hotels'].includes(s.name)))
     const review=reviews.find(r=>r.service===key)
     const attempts=calls.filter(s=>{
       if(s.kind==='MCP'||['模拟 search_flights','模拟 search_return_flights'].includes(s.name))return key==='flights'
-      if(['POST /api/hotels','模拟 POST /api/mock/hotels'].includes(s.name))return key==='hotels'
+      if(['POST /api/hotels','模拟 POST /api/mock/hotels','测试供应商 POST /hotels'].includes(s.name))return key==='hotels'
       return key==='sights'
     })
     const failed=attempts.filter(s=>s.status==='error').length
     const skipped=steps.find(s=>s.name==='dispatch.choose'&&s.output?.action==='skip'&&s.output.skip_service===key)?.output
     const status=skipped?'已跳过':!t.ready?'待补充':!start?(done?'未启动':'等待执行'):start.status==='error'?'执行异常':start.ms==null?(done?'未完成':'执行中'):review?.state||'已执行'
-    const action=key==='route'?steps.filter(s=>s.name==='RouteDays').length+' 次编排，'+steps.filter(s=>s.name==='VisitReview').length+' 次路线复核':
+    const action=key==='route'?steps.filter(s=>s.name==='visit.invoke').length+' 次模型路线提交':
       attempts.length+' 次接口调用'+(failed?'，其中 '+failed+' 次报错':'')
     const hasObservation=key==='route'||attempts.some(s=>s.ms!=null&&s.status!=='error')
     const result=review&&t.ready&&hasObservation&&review.state!=='查询失败'?'，'+review.count+' '+units[key]:''
@@ -54,9 +54,11 @@ export function taskReport(steps:Step[],done=false){
 }
 export function TaskReview({steps,done}:{steps:Step[];done?:boolean}){
   const {rows,summary,stats,decisions}=taskReport(steps,done)
+  const freshness=steps.filter(s=>s.name==='supplier.freshness'&&s.output?.request_id)
   if(!rows.length)return null
   return <div className="taskReview" aria-label="逐项计划、执行和反思">
     <strong>{summary}</strong><div>{stats}</div>
+    {!!freshness.length&&<article aria-label="供应商数据版本"><b>本轮实际取得的数据</b>{freshness.map((s,i)=><p key={i}>{String(s.input?.path)} · 请求 #{String(s.output?.request_id)} · {s.output?.mode==='increment'?'递增版本 '+String(s.output?.sequence):'固定样本'} · {String(s.output?.generated_at)}</p>)}<small>同一查询的新请求产生新编号。递增模式下，机票报价和酒店每晚价格每次加 1；景点以版本号区分。</small></article>}
     {!!decisions.length&&<article><b>逐步调度</b>{decisions.map((line,i)=><p key={i}>{line}</p>)}</article>}
     {rows.map(r=><article key={r.key} className={r.warn?'needsAttention':''}>
       <b>{r.title} · {r.status}</b>

@@ -2,6 +2,7 @@
 cd "${0:A:h}/backend" || exit 1
 export SMARTFLIGHT_SIMULATION="${1:-success}"
 export SMARTFLIGHT_SIM_PORT="${2:-8010}"
+export SMARTFLIGHT_SUPPLIER_URL="${SMARTFLIGHT_SUPPLIER_URL:-http://127.0.0.1:8020/api/v1/$SMARTFLIGHT_SIMULATION}"
 export PYTHONPATH="$PWD/src"
 exec .venv/bin/python - <<'PY'
 import os

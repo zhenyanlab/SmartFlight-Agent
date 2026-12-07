@@ -267,8 +267,7 @@ def filter_flights_node(state: AgentState) -> AgentState:
             )
 
         sorted_choices = sorted(filtered_choices, key=sort_key)
-        if is_multi_destination:
-            sorted_choices = _keep_best_option_per_destination(sorted_choices)
+        # Keep every eligible time/price alternative for the planning model.
 
         result = {
             **state,

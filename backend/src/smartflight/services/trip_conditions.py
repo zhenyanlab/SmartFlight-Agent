@@ -7,10 +7,9 @@ def resolve(trip, today, old=None):
     # Project the model's service scopes before computing dates or saving the turn.
     confirmed = set(trip.confirmed_fields)
     if trip.discard_stay_dates and not trip.hotels:
-        trip.arrival = trip.departure = trip.duration_days = None
+        trip.arrival = trip.departure = None
         trip.anchor_date = trip.offset_days = trip.weekday = trip.week_offset = None
         trip.fixed_end = trip.confirm_arrival = False
-        trip.duration_update = "clear"
         confirmed.difference_update({"arrival","departure","visit_start","duration_days"})
     if not trip.hotels:
         trip.stay_nights = trip.nightly_budget = None
@@ -27,17 +26,6 @@ def resolve(trip, today, old=None):
     trip.pending_arrival = None
     if trip.planning:
         trip.sights = True
-
-    if trip.duration_update == "keep" and previous:
-        trip.duration_days = previous.duration_days
-    elif trip.duration_update == "keep" and trip.fixed_end and trip.arrival and trip.departure:
-        # There is no prior duration to keep. Compute the inclusive span below
-        # from the two confirmed dates, independent of the number of hotel nights.
-        trip.duration_days = None
-    elif trip.duration_update in ("clear", "derive"):
-        trip.duration_days = None
-        if trip.duration_update == "clear" and not trip.fixed_end:
-            trip.departure = None
 
     if previous and previous.pending_arrival and trip.confirm_arrival:
         trip.arrival = previous.pending_arrival
@@ -68,10 +56,6 @@ def resolve(trip, today, old=None):
     if start and trip.duration_days and not trip.fixed_end:
         trip.departure = start + timedelta(days=trip.duration_days-1)
         trip.confirmed_fields = [k for k in trip.confirmed_fields if k != "departure"]
-    elif start and trip.departure and trip.duration_days is None and trip.duration_update != "clear":
-        count = (trip.departure-start).days+1
-        if 1 <= count <= 90:
-            trip.duration_days = count
     if trip.planning and trip.duration_days:
         trip.days = [f"第{i+1}天" for i in range(trip.duration_days)]
     return trip
@@ -100,8 +84,6 @@ def questions(trip):
         delta = (trip.departure-trip.arrival).days
         if delta < 0 or (delta == 0 and trip.hotels and trip.duration_days != 1):
             problem = "退房或返程日期有误，请确认正确的日期。"
-        elif trip.fixed_end and trip.duration_days and (trip.departure-(trip.visit_start or trip.arrival)).days+1 != trip.duration_days:
-            problem = f"按{trip.duration_days}天计算与指定的{trip.departure}不一致。请确认以天数还是指定日期为准。"
     if problem:
         return problem, False, False
     if trip.hotels and trip.arrival and trip.departure == trip.arrival:

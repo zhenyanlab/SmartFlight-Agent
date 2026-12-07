@@ -59,7 +59,7 @@ export function TurnSummary({run,previous,steps,suggest,more}:Props){
   const sources=places?[
     has('文旅部 POST /scenicspot')&&places.official.length?'文旅部名录匹配 '+places.total+' 项，包括'+names(places.official)+'。':'',
     has('Wikipedia geosearch')&&places.nearby.length?'Wikipedia 返回 '+places.nearby.length+' 条附近记录，如'+names(places.nearby)+'。':'',
-    places.extra?'关键词补查返回 '+places.extra.length+' 项。':'',
+    steps.some(s=>s.name==='dispatch.observe'&&s.output?.tool==='expand')&&places.extra?'关键词补查返回 '+places.extra.length+' 项。':'',
     places.note&&!places.official.length&&!places.nearby.length?places.note:'',
   ].filter(Boolean):[]
   const retryNames=[...new Set(view.retries.filter(x=>x.includes('由服务端重试')).map(x=>x.split('暂时失败')[0]))]

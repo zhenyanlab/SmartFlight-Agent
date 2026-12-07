@@ -8,6 +8,7 @@ from typing import TypedDict
 from fastapi import HTTPException
 from smartflight.agent.filter_flights import fetch_booking_url_for_choice
 from smartflight.agent.search_flights import search_one_way, search_round_trip
+from smartflight.services import persistence
 
 
 class LatestIntentRecord(TypedDict):
@@ -21,10 +22,7 @@ _queries = OrderedDict()
 
 
 def remember_query(session_id, request_id, query):
-    with _result_sets_lock:
-        _queries[session_id, request_id] = dict(query)
-        if len(_queries) > 512:
-            _queries.popitem(last=False)
+    persistence.state_put(request_id, 'booking_query', dict(session_id=session_id, query=query))
 
 
 def offer_id(choice):
@@ -42,27 +40,16 @@ def remember_latest_intent(
 ) -> None:
     if not flight_query:
         return
-    with _result_sets_lock:
-        _latest_intent_by_session[session_id] = {
-            "flight_query": dict(flight_query or {}),
-            "flight_preference": dict(flight_preference or {}),
-        }
+    persistence.state_put(session_id, 'latest_intent', dict(flight_query=flight_query,flight_preference=flight_preference or {}))
 
 
 def get_latest_intent(session_id: str) -> LatestIntentRecord | None:
-    with _result_sets_lock:
-        record = _latest_intent_by_session.get(session_id)
-        if record is None:
-            return None
-        return {
-            "flight_query": dict(record["flight_query"]),
-            "flight_preference": dict(record["flight_preference"]),
-        }
+    return persistence.state_get(session_id, 'latest_intent')
 
 
 def resolve_booking_url(session_id: str, result_set_id: str, flight_id: str) -> str:
-    with _result_sets_lock:
-        query = _queries.get((session_id, result_set_id))
+    saved = persistence.state_get(result_set_id, 'booking_query')
+    query = saved['query'] if saved and saved['session_id']==session_id else None
     if not query:
         raise HTTPException(404, "查询条件已失效，请重新搜索。")
     search = search_round_trip if query.get("trip") == "round_trip" else search_one_way

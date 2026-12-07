@@ -52,8 +52,10 @@ export interface SightResults {
   extra?:Sight[]
   nearby:Sight[]
 }
-export interface Itinerary { questions?:string[]; choices?:string[]; attractions?:SightResults|null; overview:string; itinerary:string[]; hotel_summary:string; hotels:Hotel[] }
+export interface FinalAnswer { summary:string; columns:string[]; rows:string[][]; notes:string[] }
+export interface Itinerary { final_answer?:FinalAnswer|null; questions?:string[]; choices?:string[]; attractions?:SightResults|null; overview:string; itinerary:string[]; hotel_summary:string; hotels:Hotel[] }
 export interface ChatResponse extends Itinerary {
+  execution_status?:string
   reply: string
   flights: FlightOption[] | null
   resultSetId?: string | null

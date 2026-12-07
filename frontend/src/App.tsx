@@ -4,19 +4,12 @@ import type { Itinerary } from './types'
 import { useState, useRef, useEffect } from 'react'
 import { ChatMessage } from './components/ChatMessage'
 import './App.css'
-import { Profiles } from './components/Profiles'
+import { Profiles } from './components/PersistentProfiles'
+import { conversationApi, sendDurableMessage, waitTurn, type SavedSession } from './conversations'
 import type { ReactNode } from 'react'
 import type { ChatProgressStage, FlightOption, FilterTag } from './types'
-import { fetchBookingUrl, sendChatMessageStream } from './api'
+import { fetchBookingUrl } from './api'
 import { getFlightRouteLabel } from './utils/flightRoute'
-
-function createSessionId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-
-  return `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`
-}
 
 function formatLoadingTitle(message: string | null) {
   const base = (message || 'Searching flights').trim()
@@ -69,12 +62,14 @@ function getLoadingSubtext(stage: ChatProgressStage | null, elapsedSeconds: numb
 }
 
 export default function App() {
-  return <Profiles>{(bar,preferences,profile)=><Chat profile={profile} bar={bar} preferences={preferences}/>}</Profiles>
+  return <Profiles>{(bar,preferences,profile,initial)=><Chat initial={initial} profile={profile} bar={bar} preferences={preferences}/>}</Profiles>
 }
 
-function Chat({bar,preferences,profile}:{bar:ReactNode;preferences:string;profile:string}) {
+function Chat({bar,preferences,profile,initial}:{bar:ReactNode;preferences:ReactNode;profile:string;initial:SavedSession}) {
   const [directory,enable]=useState('')
-  const [useDefaults,setUseDefaults]=useState(true)
+  const [useDefaults,setUseDefaults]=useState(Boolean(initial.use_defaults))
+  const [activeTurn,setActiveTurn]=useState('')
+  const [retryMessage,setRetryMessage]=useState('')
   const [runs,setRuns] = useState<Run[]>([])
   const [selected,setSelected] = useState('')
   const [messages, setMessages] = useState<MessageRecord[]>([])
@@ -89,11 +84,38 @@ function Chat({bar,preferences,profile}:{bar:ReactNode;preferences:string;profil
 
   const answerRef = useRef<HTMLDivElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
-  const sessionIdRef = useRef(createSessionId())
+  const sessionIdRef = useRef(initial.id)
 
   const filtersRef = useRef<HTMLDivElement>(null)
   const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   const scrollToFilters = () => filtersRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+
+  useEffect(()=>{
+    let live=true
+    const restored:MessageRecord[]=[]
+    for(const turn of initial.turns) {
+      restored.push({id:turn.id,role:'user',content:turn.request.message})
+      if(turn.response)restored.push({id:turn.id+'-answer',role:'assistant',content:turn.response.reply,trip:turn.response,flights:turn.response.flights || undefined,resultSetId:turn.response.resultSetId || undefined})
+      else if(turn.error)restored.push({id:turn.id+'-error',role:'assistant',content:turn.error})
+    }
+    setMessages(restored)
+    const last=initial.turns[initial.turns.length-1]
+    if(last){setSelected(last.id);if(last.status!=='completed' && last.status!=='running')setRetryMessage(last.request.message)}
+    setRuns(initial.turns.map(turn=>({id:turn.id,question:turn.request.message,done:turn.status!=='running',result:turn.response || undefined,
+      events:turn.events.filter(e=>e.message).map(e=>({at:Date.now(),message:e.message!,status:e.status || 'info',summary:e.summary,detail:e.detail}))})))
+    const pending=initial.turns.find(t=>t.status==='running')
+    if(pending){
+      setLoading(true);setActiveTurn(pending.id);setSelected(pending.id)
+      waitTurn(pending.id,event=>{
+        if(!live)return
+        if(event.message){setLoadingMessage(event.message);setRuns(old=>old.map(r=>r.id===pending.id?{...r,events:[...r.events,{at:Date.now(),message:event.message!,status:event.status || 'info',summary:event.summary,detail:event.detail}]}:r))}
+      },pending.events.length).then(data=>{
+        if(live){setMessages(old=>[...old,{id:pending.id+'-answer',role:'assistant',content:data.reply,trip:data,flights:data.flights || undefined,resultSetId:data.resultSetId || undefined}]);setRuns(old=>old.map(r=>r.id===pending.id?{...r,result:data,done:true}:r))}
+      }).catch(e=>{if(live){setRetryMessage(pending.request.message);setMessages(old=>[...old,{id:pending.id+'-error',role:'assistant',content:e.message}]);setRuns(old=>old.map(r=>r.id===pending.id?{...r,done:true}:r))}})
+      .finally(()=>{if(live){setLoading(false);setActiveTurn('');setLoadingMessage(null)}})
+    }
+    return()=>{live=false}
+  },[initial.id])
 
   useEffect(() => {
     fetch('https://get.geojs.io/v1/ip/geo.json')
@@ -205,6 +227,7 @@ function Chat({bar,preferences,profile}:{bar:ReactNode;preferences:string;profil
     }
 
     setInput('')
+    setRetryMessage('')
     setActiveTags([])
 
     setMessages(prev => [...prev, { id: createMessageId(), role: 'user', content: finalMessageText }])
@@ -213,19 +236,20 @@ function Chat({bar,preferences,profile}:{bar:ReactNode;preferences:string;profil
 
     try {
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-      const data = await sendChatMessageStream({
+      const data = await sendDurableMessage({
         message: finalMessageText,
         workspace: directory ? {workspace_key:directory} : undefined,
         session_id: sessionIdRef.current,
+        use_defaults: useDefaults,
         context: {
           timeZone,
           location: userLocation,
           filters: activeTags,
-          profile_defaults: useDefaults && messages.length===0 ? preferences : undefined,
         },
       }, {
+        onStarted:setActiveTurn,
         onActivity: event => {
-          record(event.message,event.status,event.summary,false,event.detail)
+          record(event.message,event.status || 'info',event.summary,false,event.detail)
           if(event.detail) return
           setLoadingMessage(event.message)
           setLoadingStage(null)
@@ -239,7 +263,8 @@ function Chat({bar,preferences,profile}:{bar:ReactNode;preferences:string;profil
       })
 
       setRuns(prev=>prev.map(run=>run.id===id?{...run,result:data}:run))
-      record('已收到本轮回复','ok',undefined,true)
+      if(data.execution_status==='incomplete')setRetryMessage(finalMessageText)
+      record(data.execution_status==='incomplete'?'本轮尚未完成，已保存进度':'已收到本轮回复',data.execution_status==='incomplete'?'warn':'ok',undefined,true)
       setMessages(prev => [
         ...prev,
         {
@@ -253,6 +278,7 @@ function Chat({bar,preferences,profile}:{bar:ReactNode;preferences:string;profil
         },
       ])
     } catch (err) {
+      setRetryMessage(finalMessageText)
       record('请求未完成，请检查服务或重试。','error',undefined,true)
       setMessages(prev => [
         ...prev,
@@ -263,6 +289,7 @@ function Chat({bar,preferences,profile}:{bar:ReactNode;preferences:string;profil
         },
       ])
     } finally {
+      setActiveTurn('')
       setLoading(false)
       setLoadingMessage(null)
       setLoadingStage(null)
@@ -338,6 +365,7 @@ function Chat({bar,preferences,profile}:{bar:ReactNode;preferences:string;profil
         </div>
 
         <div className="input-container">
+          {!loading && retryMessage && <button onClick={()=>setInput(retryMessage)}>重新填入上次请求</button>}
           <div className="input-area">
             <input
               type="text"
@@ -350,6 +378,7 @@ function Chat({bar,preferences,profile}:{bar:ReactNode;preferences:string;profil
             <button onClick={sendMessage} disabled={loading || !input.trim()}>
               发送
             </button>
+            {activeTurn && <button onClick={()=>conversationApi('/turns/'+activeTurn+'/cancel','POST').catch(e=>appendAssistantMessage(e.message))}>取消任务</button>}
           </div>
         </div>
       </main>

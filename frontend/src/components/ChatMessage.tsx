@@ -33,11 +33,20 @@ export function ChatMessage({
   bookingState,
 }: ChatMessageProps) {
   const hasFlights = Boolean(flights && flights.length > 0)
+  const finalAnswer = trip?.final_answer
 
   return (
     <div ref={answerRef} className={`message ${role}`}>
+      {finalAnswer && <section className="bubble" aria-label="最终答复">
+        <p>{content}</p>
+        {!!finalAnswer.rows.length && <div style={{overflowX:'auto'}}><table aria-label="最终行程表">
+          <thead><tr>{finalAnswer.columns.map((column,i)=><th key={i} scope="col" style={{padding:'12px',textAlign:'left'}}>{column}</th>)}</tr></thead>
+          <tbody>{finalAnswer.rows.map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j} style={{padding:'12px',verticalAlign:'top',borderTop:'1px solid #ddd',whiteSpace:'pre-wrap'}}>{cell}</td>)}</tr>)}</tbody>
+        </table></div>}
+        {finalAnswer.notes.map((note,i)=><p key={i}><small>{note}</small></p>)}
+      </section>}
       {trip?.overview && <div className="bubble">{trip.overview}</div>}
-      {Boolean(trip?.itinerary?.length) && <section className="journey"><h3>建议行程</h3>
+      {!finalAnswer?.rows.length && Boolean(trip?.itinerary?.length) && <section className="journey"><h3>建议行程</h3>
         {trip!.itinerary.map((day,i)=><article key={i}><b>第 {i+1} 天</b><p>{day.replace(/^(第\s*\d+\s*天|Day\s*\d+)\s*[：:·—-]?\s*/i,'')}</p></article>)}
         <small>景点开放时间和预约要求请在出发前核对。</small></section>}
       {trip?.attractions && <Attractions data={trip.attractions}/>}
@@ -48,19 +57,19 @@ export function ChatMessage({
           <div className="message-flights-block" ref={filtersRef}>
             <FlightFilters
               flights={flights!}
-              content={content}
+              content={finalAnswer ? undefined : content}
               onToggleTag={onToggleTag}
               bookingState={bookingState}
               onBookFlight={messageId ? (flight) => onBookFlight?.(messageId, resultSetId, flight) : undefined}
             />
           </div>
-          {descriptionOfRecommendation ? (
+          {!finalAnswer && descriptionOfRecommendation ? (
             <div className="bubble">
               <p>{descriptionOfRecommendation}</p>
             </div>
           ) : null}
         </>
-      ) : content && (
+      ) : !finalAnswer && content && (
         <div className="bubble">
           <p>{content}</p>
         </div>
