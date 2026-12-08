@@ -537,7 +537,8 @@ class Turn:
                 clarification=intent.get("clarification"),error=intent.get("error_message"),
                 filters=intent.get("flight_preference") or {},
                 currency="SGD",options=[dict(option=i,total_price=x.price,trip=x.tripType,
-                    legs=[dict(departure=leg.departure,arrival=leg.arrival,stops=leg.stopCount) for leg in x.legs]) for i,x in enumerate(rows,1)])
+                    legs=[dict(departure=leg.departure,arrival=leg.arrival,stops=leg.stopCount,
+                        airline_code=leg.airlineCode,duration_minutes=leg.duration_minutes) for leg in x.legs]) for i,x in enumerate(rows,1)])
         label,rows,status=value
         self.state[name]=(label,rows)
         if status=="failed":

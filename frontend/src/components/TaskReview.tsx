@@ -80,7 +80,7 @@ export function TaskReview({steps,done}:{steps:Step[];done?:boolean}){
   if(!rows.length&&!planManaged)return null
   return <div className="taskReview" aria-label="逐项计划、执行和反思">
     <strong>{summary}</strong><div>{stats}</div>
-    {!!freshness.length&&<article aria-label="供应商数据版本"><b>本轮实际取得的数据</b>{freshness.map((s,i)=><p key={i}>{String(s.input?.path)} · 请求 #{String(s.output?.request_id)} · {s.output?.mode==='increment'?'递增版本 '+String(s.output?.sequence):'固定样本'} · {String(s.output?.generated_at)}</p>)}<small>同一查询的新请求产生新编号。递增模式下，机票报价和酒店每晚价格每次加 1；景点以版本号区分。</small></article>}
+    {!!freshness.length&&<article aria-label="供应商数据版本"><b>本轮实际取得的数据</b>{freshness.map((s,i)=><p key={i}>{String(s.input?.path)} · 请求 #{String(s.output?.request_id)} · {s.output?.mode==='controlled'?'受控报价版本 '+String(s.output?.sequence)+' · '+String(s.output?.revision)+' / '+String(s.output?.dataset):s.output?.mode==='increment'?'递增版本 '+String(s.output?.sequence):'固定样本'} · {String(s.output?.generated_at)}</p>)}<small>{freshness.some(s=>s.output?.mode==='controlled')?'v2 同数据集、同参数、同报价版本保持相同结果；版本由测试配置显式指定，不随请求次数变化。这里的时间是实际请求时间。':'同一查询的新请求产生新编号。递增模式下，机票报价和酒店每晚价格每次加 1；景点以版本号区分。'}</small></article>}
     {rows.map(r=><article key={r.key} className={r.warn?'needsAttention':''}>
       <b>{r.title} · {r.status}</b>
       {r.lines.map((line,i)=><p key={i}>{line}</p>)}

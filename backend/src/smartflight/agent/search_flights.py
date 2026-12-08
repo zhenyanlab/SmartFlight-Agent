@@ -71,7 +71,7 @@ def _adapt_segment(segment: dict) -> dict:
             "time": _parse_time_tuple(segment.get("departure_time")),
         },
         "arrival": {
-            "date": date_tuple,
+            "date": _parse_date_tuple(segment.get('arrival_date') or segment['date']),
             "time": _parse_time_tuple(segment.get("arrival_time")),
         },
         "duration": int(segment.get("duration_minutes") or 0),
