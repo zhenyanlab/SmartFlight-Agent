@@ -143,6 +143,8 @@ export function FlightCard({ flight, isBooking = false, onBook }: FlightCardProp
         </div>
         <div className="flight-price-action">
           <span className="price">SGD {flight.price}</span>
+          {flight.queryId && <small>独立报价 · {flight.tripType==='round_trip'?'往返':'单程'}</small>}
+          {flight.quotedAt && <small>报价取得于 {new Date(flight.quotedAt).toLocaleString()}</small>}
           {simulation ? <small>模拟票价</small> : flight.bookingUrl ? (
             <button
               className="book-btn"

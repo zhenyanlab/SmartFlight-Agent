@@ -50,7 +50,7 @@ export function ChatMessage({
         {trip!.itinerary.map((day,i)=><article key={i}><b>第 {i+1} 天</b><p>{day.replace(/^(第\s*\d+\s*天|Day\s*\d+)\s*[：:·—-]?\s*/i,'')}</p></article>)}
         <small>景点开放时间和预约要求请在出发前核对。</small></section>}
       {trip?.attractions && <Attractions data={trip.attractions}/>}
-      {trip?.hotel_summary && <Hotels trip={trip}/>}
+      {(trip?.hotel_summary || !!trip?.hotels?.length) && <Hotels trip={trip!}/>}
       {hasFlights && trip?.hotel_summary && <h3>航班选择</h3>}
       {hasFlights ? (
         <>
@@ -60,7 +60,7 @@ export function ChatMessage({
               content={finalAnswer ? undefined : content}
               onToggleTag={onToggleTag}
               bookingState={bookingState}
-              onBookFlight={messageId ? (flight) => onBookFlight?.(messageId, resultSetId, flight) : undefined}
+              onBookFlight={messageId ? (flight) => onBookFlight?.(messageId, flight.resultSetId ?? resultSetId, flight) : undefined}
             />
           </div>
           {!finalAnswer && descriptionOfRecommendation ? (
@@ -74,6 +74,22 @@ export function ChatMessage({
           <p>{content}</p>
         </div>
       )}
+      {!!trip?.query_results?.length && <details className="bubble" aria-label="查询依据">
+        <summary>查看查询依据（{trip.query_results.length} 次，含历史记录）</summary>
+        {trip.query_results.map(query=><section key={query.query_id}>
+          <h4>{query.parameters.city ?? query.parameters.flight_query?.from_airport}
+            {query.parameters.flight_query && <> → {query.parameters.flight_query.to_airports.join(' / ')}</>}
+            {' · '}{query.summary}</h4>
+          <p>{query.parameters.arrival ?? query.parameters.flight_query?.departure_date}
+            {(query.parameters.departure ?? query.parameters.flight_query?.return_date) && <> 至 {query.parameters.departure ?? query.parameters.flight_query?.return_date}</>}</p>
+          <small>{query.reused?'历史查询，未重新核价':'本轮查询'} · {new Date(query.observed_at).toLocaleString()}</small>
+          {query.options?.map(option=><p key={option.option}>
+            {option.legs.map((leg,i)=><span key={i}>{leg.departure} → {leg.arrival}；</span>)}
+            {query.currency} {option.total_price}
+          </p>)}
+          {query.results?.map((row,i)=><p key={i}>{row.name}{row.price!==undefined && <> · {row.currency} {row.price} / 晚</>}</p>)}
+        </section>)}
+      </details>}
       {answer && !!trip?.questions?.length && <section className="questionCard" aria-label="补充旅行条件">
         <strong>等待你补充 · {trip.questions.length} 个问题</strong>
         {trip.questions.filter(q=>q!==content).map(q=><p key={q}>{q}</p>)}

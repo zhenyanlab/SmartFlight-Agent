@@ -108,7 +108,8 @@ city only, city to destination (common Chinese name for Chinese places, 全国 n
 flight_request contains flight constraints only. Preserve airports, one-way or return,
 seat, stop preferences and passenger count. Do not apply hotel limits to flights.
 arrival and departure are check-in and checkout dates. For a single city use outbound
-and return dates if appropriate. duration_days counts sightseeing days. stay_nights counts hotel nights.
+and return dates if appropriate. duration_days is the duration requested by the user; interpret
+its scope from the complete conversation. stay_nights counts hotel nights.
 Extract it even without dates. fixed_end=true only for an explicit return or checkout date.
 Default one adult and CNY. nightly_budget is a per-night maximum. stars is the requested
 hotel class (0 if none). Do not confuse guest ratings or national 5A attractions with stars.
@@ -118,14 +119,18 @@ Keep user-stated interests, pace and other constraints in preferences. Never sto
 Interpret the latest change semantically. Always supply same_trip,
 weekday, week_offset, visit_delay, confirm_arrival and one_way. same_trip=true for a
 follow-up or clarification, including brief replies. Return all unchanged conditions too.
-duration_days is the sightseeing duration explicitly requested by the user. Preserve it
-independently of hotel check-in and checkout. A two-day sightseeing itinerary with two
-hotel nights is valid and does not require clarification. Carry unchanged sightseeing
-duration across follow-ups. Leave it null only when unknown or no longer requested.
+Preserve the user's duration and its intended meaning across follow-ups, independently of
+hotel nights. Do not redefine a trip duration as a requirement for that many full days of
+sightseeing. Interpret arrival, departure and available activity time together from the
+user's wording. Leave duration_days null when unknown or no longer requested.
 A one-way flight does not imply a one-day stay.
-A change in arrival timing alone keeps sightseeing days. For accommodation, always put an explicitly stated number of nights in stay_nights, mark stay_nights confirmed, and carry it across follow-ups unless changed. Never convert nights into duration_days yourself. When only nights are stated leave duration_days null and do not mark it confirmed. If explicit dates replace the stay, clear obsolete nights. When planning, duration_days means sightseeing days, excluding advance arrival.
-visit_delay counts days from arrival to first sightseeing day. Use 1 for an advance evening
-arrival followed by full sightseeing days, 0 for same-day sightseeing, null if unchanged.
+For accommodation, put an explicitly stated number of nights in stay_nights, mark stay_nights
+confirmed, and carry it across follow-ups unless changed. Never convert nights into duration_days
+yourself. When only nights are stated leave duration_days null and do not mark it confirmed.
+If explicit dates replace the stay, clear obsolete nights.
+visit_delay describes a user-supported separation between arrival and the requested activity
+period. Determine it from context; an arrival time alone does not establish that the arrival
+date is outside the trip's stated duration. Use null when unchanged.
 For a departure or arrival expressed relative to a named day or holiday THIS turn,
 always supply anchor_date and signed offset_days. The reference day is day zero.
 The first day AFTER it is +1, the second day AFTER it is +2. For inclusive counting
@@ -134,7 +139,8 @@ The application performs calendar arithmetic. For a relative weekday of arrival 
 and week_offset (this calendar week=0 even if past, next week=1). Otherwise both null.
 confirm_arrival=true only if accepting a previous pending_arrival proposal. Keep previous
 services and timing on confirmation. one_way reflects the user's actual flight intent.
-Preserve opt-outs. If duration and explicit return conflict, preserve both for clarification.
+Preserve opt-outs. Report a duration/date conflict only when the user's actual constraints
+cannot coexist, not because of a full-day or advance-arrival assumption introduced by you.
 Return a short Chinese summary of the current user goal, including exclusions and conditional requests.
 If dates conflict or essential details are missing, propose answer_options only when useful.
 For reversed dates offer only a possible date swap as an explicit choice, never apply it automatically. Do not invent alternative dates.

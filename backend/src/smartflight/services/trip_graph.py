@@ -1,8 +1,9 @@
-"""One official LangChain agent per request. No supplier messages survive this turn."""
+"""One official LangChain agent per request, with session-scoped query evidence."""
 import json
 import logging
 import traceback
-from datetime import date
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Literal
 
 from langchain.agents import create_agent
@@ -14,7 +15,7 @@ from openai import APIConnectionError
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from smartflight.config import settings
-from . import live_retry, llm, sights, trace, visit_graph, simulation
+from . import live_retry, llm, sights, trace, visit_graph, simulation, persistence
 from .progress import ProgressCancelledError, raise_if_progress_cancelled
 from .reasoning_model import TravelChatDeepSeek
 
@@ -31,9 +32,16 @@ class Finding(BaseModel):
 
 
 class FlightSelection(BaseModel):
-    option: int = Field(ge=1,description='Exact numbered option from the current flight observation; includes both legs for round trips.')
-    total_price: float = Field(ge=0,description='Copy this option price exactly; never combine prices from different options.')
-    suitability: str = Field(min_length=1,description='Brief public evidence that both legs satisfy the user timing and route constraints.')
+    query_id: int = Field(ge=1,description='Query identifier supplied by the flight tool. Options are local to this query.')
+    option: int = Field(ge=1,description='Numbered option within the referenced query. A one-way quote and a round-trip quote remain separate offers.')
+    total_price: float = Field(ge=0,description='Exact price of this referenced offer, not the sum of other offers.')
+    suitability: str = Field(min_length=1,description='Explain this offer role in the user itinerary and its relevant timing constraints.')
+
+
+class HotelSelection(BaseModel):
+    query_id: int = Field(ge=1)
+    option: int = Field(ge=1)
+    nightly_price: float = Field(ge=0,description='Exact per-night price within this hotel query; dates belong to the query.')
 
 
 class FinalAnswer(BaseModel):
@@ -41,7 +49,8 @@ class FinalAnswer(BaseModel):
     columns: list[str] = Field(default_factory=list)
     rows: list[list[str]] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
-    selected_flights: list[FlightSelection] = Field(description='Required. Select the observed numbered options used in the answer; [] only when no flight is recommended.')
+    selected_flights: list[FlightSelection] = Field(description='Reference each recommended flight by query_id and option. May include different queries; [] when none is recommended.')
+    selected_hotels: list[HotelSelection] = Field(default_factory=list,description='Reference recommended hotels and their stay dates through their query_id and option.')
 
 
 class TripReflection(BaseModel):
@@ -101,8 +110,15 @@ class HotelParameters(BaseModel):
 
 SYSTEM = """You operate a travel assistant with native tools. Decide what to do from the current
 user request, conversation context, profile defaults and observations. Latest explicit user
-instructions take precedence. Preliminary conditions are advisory context, not permissions or
-proof of missing information. Reuse known facts; do not ask the user to repeat them.
+instructions take precedence. Interpret the original messages yourself; previous assistant
+proposals are not user confirmations. Reuse known facts; do not ask the user to repeat them.
+Resolve materially different interpretations with the user instead of treating an unstated
+origin, destination role or preference as confirmed. An ask response is a successful outcome
+when a user decision is needed. A complete itinerary follows resolved or delegated decisions.
+Distinguish user decisions from your suggestions. When an unresolved preference materially
+changes the route or allocation of limited travel time, offer concise alternatives and ask
+for that decision before treating one as agreed. If the user delegates it, proceed and explain
+your choice. Do not turn this into a mandatory questionnaire for every request.
 Choose tools and fill their arguments yourself. You may query, change parameters, inspect
 results, ask an essential question, or finish. There is no required service order. Independent
 tools may share a batch; ask and finish end the turn and must be called alone. A plan is optional.
@@ -116,13 +132,19 @@ round trips. Hotel currency/budget does not define flight currency/budget. hotel
 check-in, check-out, city, adults, currency and optional star/nightly-budget filters. directory,
 nearby and expand receive the destination city; only directory supplies a 5A directory.
 No sightseeing tool verifies opening hours, tickets or travel time. Explain such limits.
-Model-provided conditions can differ from preliminary extraction when the original request
-or history supports the correction. Do not invent user choices to fill required parameters.
+Do not invent user choices to fill required parameters.
+Choose one-way or round-trip queries as useful. Each query is retained independently with
+query_id, its own numbered options, parameters and observed_at. Multiple separately quoted
+offers may support a journey; they are not a supplier-issued through ticket or package.
+Absence from one query does not establish absence from other routes or query types.
 
 After observing results, decide whether another query, changed parameters, clarification or
 completion is useful. Do not repeat identical successful queries without a user request or
 new evidence. An unavailable supplier is not an empty result. Simulation fixtures count as
 current test evidence, with the simulation limitation disclosed.
+Previous query evidence is dated, not a fresh quote. Decide what needs re-querying when the
+user changes dates, route or requests fresh prices. Retain unaffected evidence when appropriate
+and disclose reuse. Different cities' observations remain available together.
 
 The optional route tool renders a sightseeing draft from exact observed place names and
 model-chosen days/stops. Use it when useful; screen is optional. The final answer can combine
@@ -132,9 +154,11 @@ that planning can begin. Schedule activities consistently with the observed flig
 
 Use finish to deliver the actual structured user-facing answer, or ask for an essential user
 decision. These are output interfaces, not mandatory review/planning stages. Finish may deliver
-a useful partial result with explicit limits. In final_answer.selected_flights select numbered
-options from the latest flight observation and copy their total_price exactly; [] means no
-flight is recommended. Do not combine legs or prices from different options. Optional table
+a useful partial result with explicit limits. In final_answer.selected_flights reference each
+offer by query_id and option, copying its total_price exactly; [] means no flight is recommended.
+You may choose multiple independently quoted one-way tickets or a complete round-trip offer.
+Keep each offer's legs and price intact, label separate tickets, and do not mix currencies.
+Use selected_hotels to reference hotel offers with their query's dates and nightly prices. Optional table
 columns/rows must have matching widths. A simple lookup can finish with a concise summary.
 No second model rewrites your final answer.
 """
@@ -229,7 +253,7 @@ class Dispatch(AgentMiddleware):
                 requested_keyword_calls=sum(call["name"] == "expand" for call in calls),
                 review_services=t.context["requested"], eligible_origins=t.untried_origins,
                 invalid_arguments=[call["name"] for call in calls if not t.valid(call["name"], call["args"])],
-                observed_flights=[dict(option=i,total_price=item.price) for i,item in enumerate(getattr(t.state.get('flights'),'flights',[]) or [],1)],
+                observed_queries=[q['observation'] for q in t.queries],
                 instruction="No calls in this batch were executed. Correct the schema errors or choose another action. Ask/finish must be alone. Finish requires a nonempty final answer. Table widths and selected flight prices must match the current data.")
             messages_for_model = [*messages_for_model, response.result[0],
                 *[ToolMessage(content=encode(rejection), tool_call_id=call["id"], status="error") for call in [*calls,*invalid_calls]]]
@@ -237,14 +261,20 @@ class Dispatch(AgentMiddleware):
 
 
 class Turn:
-    def __init__(self,trip,message,jobs,pending,recent,user_context=None):
+    def __init__(self,trip,message,jobs,pending,recent,user_context=None,session_id=None):
         self.trip=trip
         self.jobs=jobs
         self.pending=pending
+        self.session_id=session_id
+        self.queries=persistence.state_get(session_id,'query_results',[]) if session_id else []
+        self.previous_query_ids={q['query_id'] for q in self.queries}
+        user_timezone=(user_context or {}).get('timeZone') or 'Asia/Shanghai'
         self.context=dict(request=message,recent_requests=recent,
-            conditions=trip.model_dump(mode="json",exclude={"summary","days"}),
+            current_date=datetime.now(ZoneInfo(user_timezone)).date().isoformat(),
             user_context=user_context or {},
             requested=list(jobs),pending=pending)
+        self.context['previous_queries']=[q['observation'] for q in self.queries]
+        self.context['previous_delivery']=persistence.state_get(session_id,'query_delivery') if session_id else None
         self.tasks=[dict(service=k,ready=k in jobs,action=LABEL[k],criterion=pending if k not in jobs else "",
                          source="模型") for k,wanted in dict(flights=trip.flights,hotels=trip.hotels,
                          sights=trip.sights or trip.only_5a or trip.planning,route=trip.planning).items() if wanted]
@@ -300,9 +330,16 @@ class Turn:
                 answer = FinalAnswer.model_validate(args.get("final_answer"))
             except ValidationError:
                 return False
-            options = dict(enumerate(getattr(self.state.get('flights'), 'flights', []) or [],1))
-            if any(item.option not in options or item.total_price != options[item.option].price for item in answer.selected_flights):
+            if len({(item.query_id,item.option) for item in answer.selected_flights}) != len(answer.selected_flights):
                 return False
+            for item in answer.selected_flights:
+                offer=self.offer('flights',item.query_id,item.option)
+                if offer is None or item.total_price != offer['price']:
+                    return False
+            for item in answer.selected_hotels:
+                offer=self.offer('hotels',item.query_id,item.option)
+                if offer is None or item.nightly_price != offer['price']:
+                    return False
             return bool(answer.columns) == bool(answer.rows) and all(len(row) == len(answer.columns) for row in answer.rows)
         if name in ("flights", "hotels"):
             try:
@@ -327,13 +364,34 @@ class Turn:
             out.update(event)
         return encode(event)
 
+    def offer(self,kind,query_id,option):
+        query=next((q for q in self.queries if q['query_id']==query_id and q['kind']==kind),None)
+        rows=(query['result'].get('flights') or []) if query and kind=='flights' else query['result'].get('rows',[]) if query else []
+        return rows[option-1] if 1 <= option <= len(rows) else None
+
+    def remember_query(self,kind,parameters,result,**observation):
+        query_id=max((q['query_id'] for q in self.queries),default=0)+1
+        observed_at=datetime.now(timezone.utc).isoformat()
+        view=dict(tool=kind,query_id=query_id,observed_at=observed_at,parameters=parameters,**observation)
+        self.queries.append(dict(query_id=query_id,kind=kind,parameters=parameters,
+                                 observed_at=observed_at,result=result,observation=view))
+        if self.session_id:
+            persistence.state_put(self.session_id,'query_results',self.queries)
+        return self.record(kind,query_id=query_id,observed_at=observed_at,parameters=parameters,**observation)
+
+    def observed_sights(self):
+        found=dict(place='已查询城市',official=[],nearby=[],extra=[],total=0,note='')
+        groups={'directory':'official','nearby':'nearby','expand':'extra'}
+        for query in self.queries:
+            if query['kind'] in groups:
+                found[groups[query['kind']]].extend(dict(row,city=query['parameters']['city'],query_id=query['query_id'])
+                    for row in query['result'].get('rows',[]))
+        found['total']=len(found['official'])
+        return found
+
     def lookup(self,name,city,keyword=""):
         self.used.add(name)
         self.selection=self.draft=None
-        found=self.state.get("sights")
-        if found is None or found["place"] != city:
-            found=dict(place=city,official=[],nearby=[],extra=[],total=0,note="")
-            self.state["sights"]=found
         if keyword:
             self.keywords.add(keyword)
         with trace.call("Python","sights.search",dict(source=name,city=city,keyword=keyword)) as out:
@@ -342,26 +400,24 @@ class Turn:
                     with trace.call("HTTP","five_a",dict(place=city)) as result:
                         data=sights.five_a(city)
                         result.update(count=data["total"],as_of=data["as_of"],source=data["source"])
-                    for k in ("official","total","as_of","source"):
-                        found[k]=data[k]
                     rows=data["official"]
                 elif name=="nearby":
                     rows=sights.nearby_places(city)
-                    found["nearby"]=rows
                 else:
                     rows=sights.search_titles(city,keyword)
-                    found["extra"]=list({(x["url"], x["name"]):x for x in found["extra"]+rows}.values())
                 out.update(count=len(rows))
-                return self.record(name,summary=f"{SOURCES[name]} {len(rows)} 条",keyword=keyword,
-                                   results=rows,names=[x["name"] for x in rows],source=found.get("source") if name=="directory" else None)
+                observed=self.remember_query(name,dict(city=city,keyword=keyword),dict(rows=rows),
+                    summary=f"{SOURCES[name]} {len(rows)} 条",keyword=keyword,city=city,
+                    results=rows,names=[x["name"] for x in rows],source=data.get('source') if name=='directory' else None)
+                self.state['sights']=self.observed_sights()
+                return observed
             except ProgressCancelledError:
                 raise
             except Exception as exc:
                 self.errors.add("sights")
                 note=SOURCES[name]+"查询失败，无法核实。"
-                found["note"]+=note
                 out.update(error=type(exc).__name__)
-                return self.record(name,summary=note,status="failed")
+                return self.remember_query(name,dict(city=city,keyword=keyword),dict(rows=[]),summary=note,status="failed")
 
     def service(self,name,parameters):
         if name == "flights":
@@ -386,7 +442,7 @@ class Turn:
             if status in ("partial","failed"):
                 self.state["flight_incomplete"]=True
                 self.errors.add(name)
-            return self.record(name,summary=summary,status=status,lookup=lookup,query=query,
+            return self.remember_query(name,parameters,value.model_dump(mode='json'),summary=summary,status=status,lookup=lookup,query=query,
                 detail=value.reply[:500],
                 clarification=intent.get("clarification"),error=intent.get("error_message"),
                 filters=intent.get("flight_preference") or {},
@@ -396,13 +452,14 @@ class Turn:
         self.state[name]=(label,rows)
         if status=="failed":
             self.errors.add(name)
-        return self.record(name,summary="酒店查询失败" if status=="failed" else f"酒店报价 {len(rows)} 份",detail=label,status=status,
-            results=rows)
+        return self.remember_query(name,parameters,dict(label=label,rows=rows,status=status),
+            summary="酒店查询失败" if status=="failed" else f"酒店报价 {len(rows)} 份",detail=label,status=status,
+            results=[dict(row,option=i) for i,row in enumerate(rows,1)])
 
     def itinerary(self,guidance,plan):
         self.drafts+=1
         self.draft=None
-        found=self.state.get("sights",{})
+        found=self.observed_sights()
         available_names=self.selection["allowed"] if self.selection else [row["name"] for group in ("official","nearby","extra") for row in found.get(group,[])]
         with trace.call("LangGraph","visit.invoke",dict(city=self.trip.city,guidance=guidance,plan=plan.model_dump())) as out:
             self.draft=visit_graph.draft(plan, available_names)
@@ -442,6 +499,7 @@ class Turn:
             self.state["flights"]=self.jobs["flights"]()
             return self.record(name,response=self.state["flights"].model_dump(mode="json"))
         if name=="screen":
+            self.state['sights']=self.observed_sights()
             if not self.state.get("sights"):
                 return self.record(name,status="needs_data",summary="尚无景点查询结果。")
             self.selection=visit_graph.screen(self.trip,self.state["sights"],self.context)
@@ -456,7 +514,7 @@ class Turn:
     def tools(self):
         @tool
         def flights(query: FlightParameters, reason: str, filters: FlightFilters = FlightFilters()) -> str:
-            """Query flights with your complete airport/date/passenger arguments and optional filters. Returns complete itinerary options in SGD. You may call again with revised parameters when supported by the request or observations."""
+            """Query one-way or round-trip offers in SGD. Each call retains its query_id, numbered offers and dates independently. You may select offers across queries for a journey, keeping separately quoted tickets distinct."""
             parameters=dict(flight_query=query.model_dump(mode="json"),flight_preference=filters.model_dump(mode="json"))
             return self.act("flights",reason,parameters=parameters)
 
@@ -534,8 +592,8 @@ class Turn:
             out.update(reviews=rows,verdict=self.verdict,questions=response.questions,choices=response.choices)
 
 
-def run(trip,message,jobs,reconcile,pending,recent,user_context=None):
-    t=Turn(trip,message,jobs,pending,recent,user_context)
+def run(trip,message,jobs,reconcile,pending,recent,user_context=None,session_id=None):
+    t=Turn(trip,message,jobs,pending,recent,user_context,session_id)
     with trace.call("LangGraph","trip.invoke",dict(ready=list(jobs),pending=pending,
                     framework="langchain.agents.create_agent")) as out:
         with trace.call("LangGraph","plan.publish",dict(pending=pending)) as plan:
@@ -573,10 +631,24 @@ def run(trip,message,jobs,reconcile,pending,recent,user_context=None):
         if t.accepted and "final_answer" in t.state:
             response.final_answer = t.state["final_answer"]
             response.reply = response.final_answer["summary"]
-            selected = {item['option'] for item in response.final_answer['selected_flights']}
-            if response.flights:
-                response.flights = [item for i,item in enumerate(response.flights,1) if i in selected]
+            from smartflight.routers.chat import FlightOption
+            response.flights=[]
+            for item in response.final_answer['selected_flights']:
+                query=next(q for q in t.queries if q['query_id']==item['query_id'])
+                offer=t.offer('flights',item['query_id'],item['option'])
+                response.flights.append(FlightOption.model_validate(dict(offer,queryId=query['query_id'],
+                    quoteOption=item['option'],quotedAt=query['observed_at'],resultSetId=query['result'].get('resultSetId'))))
+            response.resultSetId=None
+            response.hotels=[]
+            response.hotel_summary=''
+            for item in response.final_answer['selected_hotels']:
+                query=next(q for q in t.queries if q['query_id']==item['query_id'])
+                response.hotels.append(dict(t.offer('hotels',item['query_id'],item['option']),
+                    query_id=item['query_id'],stay=query['parameters'],quoted_at=query['observed_at']))
             response.description_of_recommendation = None
+        response.query_results=[dict(q['observation'],reused=q['query_id'] in t.previous_query_ids) for q in t.queries]
+        if t.session_id:
+            persistence.state_put(t.session_id,'query_delivery',dict(final_answer=response.final_answer,questions=response.questions))
         t.publish(response)
         out.update(flights=len(response.flights or []),hotels=len(response.hotels),
                    days=len(response.itinerary),queried=[e["tool"] for e in t.events])

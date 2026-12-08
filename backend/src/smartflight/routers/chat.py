@@ -84,6 +84,10 @@ class FlightOption(BaseModel):
     tripType: str
     legs: list[FlightLeg]
     bookingUrl: str | None = None
+    queryId: int | None = None
+    quoteOption: int | None = None
+    quotedAt: str | None = None
+    resultSetId: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -92,6 +96,7 @@ class ChatResponse(BaseModel):
     reply: str
     execution_status: str = 'completed'
     final_answer: dict | None = None
+    query_results: list[dict] = Field(default_factory=list)
     questions: list[str] = Field(default_factory=list)
     choices: list[str] = Field(default_factory=list)
     attractions: dict | None = None
@@ -492,7 +497,7 @@ def _run_chat_request_sync(message, user_context, session_id, progress_id=None, 
         response.reply = "\n".join(dict.fromkeys(x for x in messages if x))
         return response
 
-    response = trip_graph.run(trip,message,jobs,reconcile,question,travel.recent_requests(session_id),user_context)
+    response = trip_graph.run(trip,message,jobs,reconcile,question,travel.recent_requests(session_id),user_context,session_id=session_id)
     if simulation.scenario:
         response.reply = simulation.notice + "\n" + response.reply
     if on_event:

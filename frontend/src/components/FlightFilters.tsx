@@ -123,7 +123,7 @@ export function FlightFilters({ flights, content, onToggleTag, onBookFlight, boo
       <div className="flights">
         {paginatedFlights.map((flight) => (
           <FlightCard
-            key={flight.id}
+            key={JSON.stringify([flight.queryId,flight.id])}
             flight={flight}
             isBooking={Boolean(bookingState?.[flight.id])}
             onBook={onBookFlight}

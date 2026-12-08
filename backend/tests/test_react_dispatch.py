@@ -71,7 +71,7 @@ def test_chat_exposes_route_when_model_requests_planning_without_calendar(monkey
     monkeypatch.setattr(chat.settings, "DEEPSEEK_API_KEY", "test-key")
     monkeypatch.setattr(travel, "interpret", lambda *args: interpreted)
     monkeypatch.setattr(travel, "recent_requests", lambda *args: [])
-    def capture(trip, message, jobs, reconcile, pending, recent, user_context):
+    def capture(trip, message, jobs, reconcile, pending, recent, user_context, session_id=None):
         assert set(jobs) == {"flights", "hotels", "sights", "route"}
         return reconcile({})
     monkeypatch.setattr(trip_graph, "run", capture)
@@ -110,7 +110,8 @@ def test_preliminary_scope_does_not_hide_capabilities():
 def test_model_schedule_is_not_replaced_by_precomputed_days():
     t = trip_graph.Turn(trip(hotels=False, sights=True, planning=True, days=["一", "二", "三"]),
         "安排两日游", {"sights": None, "route": None}, "", [])
-    t.state["sights"] = dict(official=[dict(name="西湖")], nearby=[dict(name="博物馆")], extra=[])
+    t.remember_query('directory',dict(city='杭州'),dict(rows=[dict(name='西湖')]))
+    t.remember_query('nearby',dict(city='上海'),dict(rows=[dict(name='博物馆')]))
     assert "route" in t.available() and t.selection is None
     args = dict(reason="用户需要两天", plan=dict(day_count=2, stops=[
         dict(day=1, name="西湖", activity="游览"), dict(day=2, name="博物馆", activity="参观")]))
@@ -151,7 +152,7 @@ def test_final_answer_survives_flight_response_assembly(monkeypatch):
     monkeypatch.setattr(trip_graph,'chat_model',lambda: None)
     monkeypatch.setattr(trip_graph,'create_agent',lambda *args, **kwargs: Agent(kwargs['middleware'][-1].turn))
     result=trip_graph.run(trip(),'最终表格',{'hotels':None},lambda state: ChatResponse(reply='Found 9 flight options',description_of_recommendation='I searched flights'),'',[])
-    assert result.final_answer == answer
+    assert result.final_answer == dict(answer,selected_hotels=[])
     assert result.reply == answer['summary']
     assert result.description_of_recommendation is None
     assert result.model_dump()['final_answer']['rows'] == answer['rows']

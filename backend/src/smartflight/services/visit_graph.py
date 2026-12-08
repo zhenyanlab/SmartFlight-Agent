@@ -29,7 +29,7 @@ class RouteDays(BaseModel):
 
 
 class RoutePlan(RouteDays):
-    day_count: int = Field(ge=1, le=90, description="Number of sightseeing days in the user's current request, independently of hotel nights. The calling ReAct model chooses the schedule.")
+    day_count: int = Field(ge=1, le=90, description="Number of days represented by this draft, chosen by the calling ReAct model from the user's available time. A represented day may have only a partial activity window. Independent of hotel nights.")
 
 
 def extract(schema, instructions, payload):
@@ -54,7 +54,7 @@ keyword and a question if evidence is insufficient, otherwise leave those fields
 When simulation is active, supplied fixtures are the evidence for this test: do not reject
 an otherwise suitable candidate solely because it is a simulated place or not live verified.
 Still honor explicit exclusions and hard constraints. Never describe fixtures as official verification.""",
-                     dict(context, sources=sources, simulation=simulation.scenario))
+                     dict(context, sources=sources, source_records={k:found.get(k,[])[:40] for k in groups}, simulation=simulation.scenario))
     decisions = {x.name: x for x in result.choices if x.name in names}
     return dict(allowed=sorted(n for n,x in decisions.items() if x.decision=="keep"),
                 rejected=sorted(n for n,x in decisions.items() if x.decision!="keep"),
