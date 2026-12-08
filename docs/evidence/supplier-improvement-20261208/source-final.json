@@ -1,0 +1,17 @@
+{
+  "head": "3c31062111222035ad98e73e866f3f2f5941835d",
+  "files": {
+    "backend/src/smartflight/agent/search_flights.py": "ec15a26c5bd3b9d9f417cf69caaee69498c60a0bc27fdc38ee3dc87daaeab8c3",
+    "backend/src/smartflight/routers/chat.py": "6edc7e52cbb24d5acefc17d2d9aff7988d524440727afc155b2ffd3606b6ae1e",
+    "backend/src/smartflight/services/chat_formatting.py": "4c0379eedd1a1538b57229d563279e01d9ac842d89aab88bbf38ea727c53980a",
+    "backend/src/smartflight/services/travel.py": "897594e52e0c9ab93904593b3408644996696cfcb5de4613640cc7146518a5d2",
+    "backend/src/smartflight/services/trip_graph.py": "91680c92aa4fd1d2de3d7df9ad2db018df58dd82c0046e92aef6516924a9b8d4",
+    "frontend/src/App.tsx": "3ccc67d99fe5aaede8028b9ae6e4b39c638fd5cfd954f16df69e779409fd7bd4",
+    "frontend/src/components/ChatMessage.tsx": "90efd65a9f3e12a7036c3d4436dcd7b8e971d0742527e7ecabb62055bdc5a70a",
+    "frontend/src/components/Hotels.tsx": "2b0f6fdad7e16384848033c79fd006716ea8aefd5d44718763806502f864dc6e",
+    "frontend/src/components/PersistentProfiles.tsx": "f9be7b7a36e6b7aab4f5f80b5eb36e998c777e4ce2e776c13cb4d2b654c43aa6",
+    "frontend/src/types.ts": "502a796c9d71aad79e97b51b72611df3ba7563b07e3666fcde63192956f5bd96",
+    "backend/tests/test_supplier_evidence_regression.py": "13f7ee296569144b648857a6bb43e1319f187cd7d9b307535dc17a32ac2809e1"
+  },
+  "supplier_provider_sha256": "479e07c961f57eb4ba97387e0a0f559cc077c85058d0eda3c52ef719aeed37b2"
+}

@@ -55,7 +55,7 @@ class FlightSelection(BaseModel):
 class HotelSelection(BaseModel):
     query_id: int = Field(ge=1)
     option: int = Field(ge=1)
-    nightly_price: float = Field(ge=0,description='Exact per-night price within this hotel query; dates belong to the query.')
+    nightly_price: float = Field(ge=0,description='Exact price field within this hotel query; unit is its price_unit (nightly or hourly block), not the multi-room/stay total. Dates belong to the query.')
 
 
 class FinalAnswer(BaseModel):
@@ -111,13 +111,23 @@ class HotelParameters(BaseModel):
     arrival: date = Field(description="Hotel check-in date.")
     departure: date = Field(description="Hotel check-out date, exclusive.")
     adults: int = Field(default=1, ge=1, le=6)
+    rooms: int = Field(default=1, ge=1, le=20)
+    children: int = Field(default=0, ge=0, le=20)
+    room_type: Literal['king', 'twin', 'family'] | None = None
+    product_type: Literal['nightly', 'hourly'] = 'nightly'
+    min_rating: float | None = Field(default=None, ge=0, le=5)
+    min_breakfasts: int = Field(default=0, ge=0, le=10)
+    free_cancellation: bool | None = None
+    required_amenities: list[Literal['elevator','wheelchair_access','quiet','non_smoking','children_playground','heated_pool','pets_allowed','sea_view_balcony','free_airport_pickup','24h_front_desk']] = Field(default_factory=list)
     currency: Literal["CNY", "SGD", "USD", "JPY"] = "CNY"
-    nightly_budget: int | None = Field(default=None, ge=0)
+    nightly_budget: int | None = Field(default=None, ge=0, description='Per-room nightly maximum for nightly products; total product quote maximum for hourly products. Currency follows currency.')
     stars: int = Field(default=0, ge=0, le=5, description="0 means no star filter; otherwise exact requested star rating.")
 
     @model_validator(mode="after")
     def valid_dates(self):
-        if self.departure <= self.arrival:
+        if self.product_type == 'hourly' and self.departure != self.arrival:
+            raise ValueError('Hourly products require same-day check-in and checkout.')
+        if self.product_type == 'nightly' and self.departure <= self.arrival:
             raise ValueError("Hotel checkout must be after check-in.")
         return self
 
@@ -520,7 +530,7 @@ class Turn:
         if name == "flights":
             value=self.jobs[name](parameters=parameters)
         else:
-            value=self.jobs[name](self.trip.model_copy(update=parameters))
+            value=self.jobs[name](self.trip.model_copy(update=HotelParameters.model_validate(parameters).model_dump()))
         self.state[name]=value
         if name=="flights":
             rows=value.flights or []
@@ -544,6 +554,9 @@ class Turn:
                 clarification=intent.get("clarification"),error=intent.get("error_message"),
                 filters=intent.get("flight_preference") or {},
                 currency="SGD",options=[dict(option=i,total_price=x.price,trip=x.tripType,
+                    supplier_facts=[{key:quote[key] for key in ('price','currency','price_unit','passengers','passenger_unit_prices',
+                        'cabin','free_checked_baggage_kg','punctuality_rate','wide_body','vat_e_invoice','layover_minutes',
+                        'segments','fixture_revision','quote_version','supplier_response_metadata') if key in quote} for quote in x.supplier_quotes],
                     legs=[dict(departure=leg.departure,arrival=leg.arrival,stops=leg.stopCount,
                         airline_code=leg.airlineCode,duration_minutes=leg.duration_minutes) for leg in x.legs]) for i,x in enumerate(rows,1)])
         label,rows,status=value
@@ -627,8 +640,8 @@ class Turn:
 
         @tool
         def hotels(query: HotelParameters, reason: str) -> str:
-            """Query hotel quotes with your chosen city, check-in/out, party and filters. Price is per night. stars=0 imposes no star filter. You may change arguments based on the user's request and evidence."""
-            return self.act("hotels",reason,parameters=query.model_dump())
+            """Query hotel quotes with model-chosen dates, party, rooms, product_type and filters. Nightly and hourly quotes retain their price_unit, total_price and hourly_window; use those returned fields. Hourly dates are the same day. stars=0 imposes no star filter. Extended filters require the v2 test supplier."""
+            return self.act("hotels",reason,parameters=query.model_dump(mode='json'))
 
         @tool
         def directory(city: str, reason: str) -> str:

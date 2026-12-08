@@ -85,7 +85,7 @@ export function ChatMessage({
             {option.legs.map((leg,i)=><span key={i}>{leg.departure} → {leg.arrival}；</span>)}
             {query.currency} {option.total_price}
           </p>)}
-          {query.results?.map((row,i)=><p key={i}>{row.name}{row.price!==undefined && <> · {row.currency} {row.price} / 晚</>}</p>)}
+          {query.results?.map((row,i)=><p key={i}>{row.name}{row.price!==undefined && <> · {row.currency} {row.price} {row.price_unit==='room_5_hour_block' ? '/ 间 · 5小时' : '/ 间 · 晚'}</>}</p>)}
         </section>)}
       </details>}
       {answer && !!trip?.questions?.length && <section className="questionCard" aria-label="补充旅行条件">

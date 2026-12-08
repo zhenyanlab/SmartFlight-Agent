@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { conversationApi, type Profile, type Snapshot, type SavedSession } from '../conversations'
 import './Profiles.css'
 const blank:Profile={id:'',name:'',origin:'',stars:null,budget:null,direct:false,interests:'',revision:1}
-export function Profiles({children}:{children:(bar:ReactNode,preferences:ReactNode,profile:string,session:SavedSession)=>ReactNode}) {
+export function Profiles({children}:{children:(bar:ReactNode,preferences:ReactNode,profile:string,session:SavedSession,switching:boolean)=>ReactNode}) {
   const [snapshot,setSnapshot]=useState<Snapshot|null>(null)
   const [draft,edit]=useState(blank)
   const [error,warn]=useState('')
@@ -37,6 +37,7 @@ export function Profiles({children}:{children:(bar:ReactNode,preferences:ReactNo
     if(snapshot)conversationApi<{id:string;created_at:string}[]>('/sessions'+(current.id?'?profile_id='+current.id:'')).then(setHistory).catch(e=>warn(e.message))
   },[snapshot?.session.id])
   async function enter(profile:string){
+    if(busy)return
     setBusy(true)
     try{accept(await conversationApi<Snapshot>('/sessions','POST',{profile_id:profile || null}))}
     catch(e){warn(e instanceof Error?e.message:'读取失败。')}finally{setBusy(false)}
@@ -58,8 +59,9 @@ export function Profiles({children}:{children:(bar:ReactNode,preferences:ReactNo
     <button disabled={busy} onClick={()=>open(blank)}>＋ 新用户</button>
     {current.id && <button onClick={()=>open(current)}>个人偏好</button>}
     <button disabled={busy} onClick={()=>enter(current.id)}>新对话</button>
-    <label>历史会话 <select value={snapshot.session.id} onChange={async e=>{
-      try{accept({...snapshot,session:await conversationApi<SavedSession>('/sessions/'+e.target.value)})}catch(e){warn(e instanceof Error?e.message:'读取失败。')}
+    <label>历史会话 <select disabled={busy} value={snapshot.session.id} onChange={async e=>{
+      setBusy(true)
+      try{accept({...snapshot,session:await conversationApi<SavedSession>('/sessions/'+e.target.value)})}catch(e){warn(e instanceof Error?e.message:'读取失败。')}finally{setBusy(false)}
     }}>{history.map(s=><option key={s.id} value={s.id}>{new Date(s.created_at).toLocaleString()}</option>)}</select></label>
     <small>会话和档案已保存到服务端。切换用户开始新对话；原任务继续运行，可在历史会话查看。</small>
     {error && <p role="alert">{error}</p>}
@@ -81,5 +83,5 @@ export function Profiles({children}:{children:(bar:ReactNode,preferences:ReactNo
     </form></dialog>
   </div>
   const label=current.id?<>{current.origin && <>通常从{current.origin}出发 · </>}{current.direct && <>只直飞 · </>}{current.stars && <>酒店{current.stars}星 · </>}{current.budget && <>每晚不超过{current.budget}元 · </>}{current.interests}</>:null
-  return <div key={snapshot.session.id} className="profile-session">{children(bar,label,current.id,snapshot.session)}</div>
+  return <div key={snapshot.session.id} className="profile-session">{children(bar,label,current.id,snapshot.session,busy)}</div>
 }

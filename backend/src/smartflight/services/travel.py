@@ -245,15 +245,25 @@ def hotel_result(trip):
         if trip.city and not trip.arrival and not trip.departure and duration >= 2:
             return f"{trip.city}按 {duration} 天 {duration-1} 晚安排。哪天入住？我会据此计算退房日期并查房价。", [], "failed"
         return "请补充" + "、".join(missing) + "，我就能查房价。", [], "failed"
-    label = f"{trip.city} · {trip.arrival} 至 {trip.departure} · {trip.adults} 位成人 · 1 间房"
+    rooms = getattr(trip,'rooms',1)
+    product_type = getattr(trip,'product_type','nightly')
+    extended = dict(rooms=rooms,children=getattr(trip,'children',0),room_type=getattr(trip,'room_type',None),
+        product_type=product_type,min_rating=getattr(trip,'min_rating',None),min_breakfasts=getattr(trip,'min_breakfasts',0),
+        free_cancellation=getattr(trip,'free_cancellation',None),required_amenities=getattr(trip,'required_amenities',[]))
+    if not (simulation.scenario and simulation.revision=='v2') and extended != dict(rooms=1,children=0,room_type=None,
+            product_type='nightly',min_rating=None,min_breakfasts=0,free_cancellation=None,required_amenities=[]):
+        return '当前供应商接口不支持这些结构化房型、房间数或产品筛选参数。', [], 'failed'
+    label = f"{trip.city} · {trip.arrival} 至 {trip.departure} · {trip.adults} 位成人 · {rooms} 间房"
     if trip.nightly_budget is not None:
-        label += f" · 每晚不超过 {trip.nightly_budget} {trip.currency}"
+        label += f" · 报价上限 {trip.nightly_budget} {trip.currency}"
     stars = trip.stars
     if stars:
         label += f" · 仅显示已标明 {stars} 星的酒店"
     try:
         args=dict(city=trip.city,arrival=str(trip.arrival),departure=str(trip.departure),
                   adults=trip.adults,currency=trip.currency,budget=trip.nightly_budget,stars=stars or None)
+        if simulation.scenario and simulation.revision=='v2':
+            args.update(extended)
         with trace.call("参数","Trip → 酒店请求",trip.model_dump(include={
                 "city","arrival","departure","adults","currency","nightly_budget","stars"})) as out:
             out["mapping"]={"nightly_budget":"budget","arrival / departure":"ISO 日期"}

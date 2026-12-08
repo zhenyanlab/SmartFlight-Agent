@@ -1,0 +1,29 @@
+{
+  "turns_completed": 13,
+  "turn_errors": 0,
+  "old_switch_session_turns": 0,
+  "hotel_assertions": [
+    {
+      "case": "18",
+      "session": "62dadcec-c69e-4113-a4c2-d4793037aa25",
+      "rooms": 3,
+      "product_type": "nightly",
+      "total_price": 276.93
+    },
+    {
+      "case": "20-final",
+      "session": "9826698f-16b0-4d96-8960-eb3b4ca9a5fa",
+      "rooms": 1,
+      "product_type": "hourly",
+      "total_price": 180.0
+    },
+    {
+      "case": "57-final",
+      "session": "e233f02a-b8f6-473c-b86b-c380fe135fe6",
+      "rooms": 2,
+      "product_type": "nightly",
+      "total_price": 1920.0
+    }
+  ],
+  "caveat": "Completed is technical status only, not business pass. Semantic grades are manually reviewed in reviews.json."
+}

@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="0.786" timestamp="2026-12-08T23:15:50.029919+08:00" hostname="samout9000"><testcase classname="tests.test_v2_contract" name="test_mysql_records_exact_request_dataset_version_and_response" time="0.712" /></testsuite></testsuites>

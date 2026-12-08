@@ -88,6 +88,7 @@ class FlightOption(BaseModel):
     quoteOption: int | None = None
     quotedAt: str | None = None
     resultSetId: str | None = None
+    supplier_quotes: list[dict] = Field(default_factory=list)
 
 
 class ChatResponse(BaseModel):

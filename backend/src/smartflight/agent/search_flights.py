@@ -129,6 +129,7 @@ def _adapt_one_way_option(
     duration = sum(int(segment["duration"]) for segment in outbound_flights)
     return {
         "trip": "one_way",
+        "supplier_quotes": [option],
         "from_airport": from_airport,
         "to_airport": to_airport,
         "departure_date": departure_date,
@@ -168,6 +169,7 @@ def _adapt_round_trip_option(
     inbound_duration = sum(int(segment["duration"]) for segment in inbound_flights)
     return {
         "trip": "round_trip",
+        "supplier_quotes": [outbound_option, inbound_option],
         "from_airport": from_airport,
         "to_airport": to_airport,
         "departure_date": departure_date,
@@ -201,7 +203,8 @@ class RouteResults(list):
 def _options(payload):
     if not isinstance(payload, dict) or not isinstance(payload.get("options"), list):
         raise FlightsMcpError("Invalid flight provider response")
-    return payload["options"]
+    return [dict(option,supplier_response_metadata={key:value for key,value in payload.items() if key!='options'})
+            for option in payload["options"]]
 
 
 def _combine(routes):

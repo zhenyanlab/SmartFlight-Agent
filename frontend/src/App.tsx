@@ -62,10 +62,10 @@ function getLoadingSubtext(stage: ChatProgressStage | null, elapsedSeconds: numb
 }
 
 export default function App() {
-  return <Profiles>{(bar,preferences,profile,initial)=><Chat initial={initial} profile={profile} bar={bar} preferences={preferences}/>}</Profiles>
+  return <Profiles>{(bar,preferences,profile,initial,switching)=><Chat initial={initial} profile={profile} bar={bar} preferences={preferences} switching={switching}/>}</Profiles>
 }
 
-function Chat({bar,preferences,profile,initial}:{bar:ReactNode;preferences:ReactNode;profile:string;initial:SavedSession}) {
+function Chat({bar,preferences,profile,initial,switching}:{bar:ReactNode;preferences:ReactNode;profile:string;initial:SavedSession;switching:boolean}) {
   const [directory,enable]=useState('')
   const [useDefaults,setUseDefaults]=useState(Boolean(initial.use_defaults))
   const [activeTurn,setActiveTurn]=useState('')
@@ -215,7 +215,7 @@ function Chat({bar,preferences,profile,initial}:{bar:ReactNode;preferences:React
 
   const sendMessage = async () => {
     const text = input.trim()
-    if (!text || loading) return
+    if (!text || loading || switching) return
 
     const finalMessageText = text
     const id=createMessageId()
@@ -373,9 +373,9 @@ function Chat({bar,preferences,profile,initial}:{bar:ReactNode;preferences:React
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && sendMessage()}
               placeholder={'说说你的旅行计划…'}
-              disabled={loading}
+              disabled={loading || switching}
             />
-            <button onClick={sendMessage} disabled={loading || !input.trim()}>
+            <button onClick={sendMessage} disabled={loading || switching || !input.trim()}>
               发送
             </button>
             {activeTurn && <button onClick={()=>conversationApi('/turns/'+activeTurn+'/cancel','POST').catch(e=>appendAssistantMessage(e.message))}>取消任务</button>}
