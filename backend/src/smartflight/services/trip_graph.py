@@ -235,52 +235,59 @@ class Dispatch(AgentMiddleware):
         system=request.system_message.text+"\n"+encode(dict(available=names,remaining=t.remaining(),
             current_plan=t.todos,review=t.verdict,eligible_origins=t.untried_origins,
             review_services=t.context["requested"],remaining_keyword_calls=None))
-        messages_for_model = list(request.messages)
-        for _ in range(2):
-            req=request.override(tools=tools,tool_choice="required",system_message=SystemMessage(content=system),messages=messages_for_model)
-            def invoke():
-                messages=[dict(role="system",content=system)]+[dict(role=m.type,content=getattr(m,"tool_calls",None) or m.content,tool_call_id=getattr(m,"tool_call_id",None))
-                          for m in req.messages]
-                with trace.call("LLM","ReAct",dict(model=llm.model_for("gpt-5-mini"),
-                        native_tools_sent=True,tool_choice="required",messages=messages,tools=[dict(name=x.name,
-                        description=x.description,parameters=x.tool_call_schema.model_json_schema()) for x in tools])) as out:
-                    response=handler(req)
-                    msg=response.result[0]
-                    out.update(content=msg.tool_calls,invalid_calls=msg.invalid_tool_calls,usage=msg.usage_metadata)
-                    return response
-            response=live_retry.lookup("ReAct",invoke,retryable=lambda e:isinstance(e,APIConnectionError)
-                                       or getattr(e,"status_code",None) in (408,425,429,500,502,503,504))
-            calls=response.result[0].tool_calls
-            invalid_calls=response.result[0].invalid_tool_calls
-            if not invalid_calls and t.valid_calls(calls, names):
-                for call in calls:
-                    name,args=call["name"],call["args"]
-                    if name!="write_todos":
-                        with trace.call("LangGraph","dispatch.choose",dict(available=names)) as out:
-                            out.update(action=name,**args)
+        req=request.override(tools=tools,tool_choice="required",system_message=SystemMessage(content=system))
+        def invoke():
+            messages=[dict(role="system",content=system)]+[dict(role=m.type,content=getattr(m,"tool_calls",None) or m.content,tool_call_id=getattr(m,"tool_call_id",None))
+                      for m in req.messages]
+            with trace.call("LLM","ReAct",dict(model=llm.model_for("gpt-5-mini"),
+                    native_tools_sent=True,tool_choice="required",messages=messages,tools=[dict(name=x.name,
+                    description=x.description,parameters=x.tool_call_schema.model_json_schema()) for x in tools])) as out:
+                response=handler(req)
+                msg=response.result[0]
+                out.update(content=msg.tool_calls,invalid_calls=msg.invalid_tool_calls,usage=msg.usage_metadata)
                 return response
-            schema_errors = []
+        return live_retry.lookup("ReAct",invoke,retryable=lambda e:isinstance(e,APIConnectionError)
+                                 or getattr(e,"status_code",None) in (408,425,429,500,502,503,504))
+
+    @hook_config(can_jump_to=["model"])
+    def after_model(self, state, runtime):
+        """Commit rejected calls as observations; let the graph drive the next decision."""
+        t=self.turn
+        raise_if_progress_cancelled(trace.progress_id())
+        message=state['messages'][-1]
+        calls=message.tool_calls
+        invalid_calls=message.invalid_tool_calls
+        tools=t.tools()
+        names=[candidate.name for candidate in tools if candidate.name in t.available()]
+        schema_errors=[]
+        for call in calls:
+            selected=next((candidate for candidate in tools if candidate.name==call['name']),None)
+            if selected is not None:
+                try:
+                    selected.tool_call_schema.model_validate(call['args'])
+                except ValidationError as error:
+                    schema_errors.append(dict(tool=call['name'],errors=error.errors(include_input=False,include_url=False)))
+        if not invalid_calls and not schema_errors and t.valid_calls(calls,names):
             for call in calls:
-                selected = next((candidate for candidate in tools if candidate.name == call["name"]), None)
-                if selected is not None:
-                    try:
-                        selected.tool_call_schema.model_validate(call["args"])
-                    except ValidationError as error:
-                        schema_errors.append(dict(tool=call["name"], errors=error.errors(include_input=False, include_url=False)))
-            rejection = dict(status="not_executed", available=names, schema_errors=schema_errors,
-                invalid_json=[dict(tool=call['name'],error=call.get('error')) for call in invalid_calls],
-                remaining_keyword_calls=None,
-                requested_keyword_calls=sum(call["name"] == "expand" for call in calls),
-                review_services=t.context["requested"], eligible_origins=t.untried_origins,
-                invalid_arguments=[call["name"] for call in calls if not t.valid(call["name"], call["args"])],
-                observed_queries=[q['observation'] for q in t.queries],
-                plan_errors={call['name']:t.plan_errors(call['args'].get('todos') if call['name']=='write_todos' else call['args'].get('plan'),
-                    call['args'].get('final_answer'), closing=call['name']=='finish') for call in calls if call['name'] in ('write_todos','ask','finish')},
-                current_plan=t.todos,
-                instruction="No calls in this batch were executed. Correct the schema errors or choose another action. Ask/finish must be alone. Finish requires a nonempty final answer. Table widths and selected flight prices must match the current data.")
-            messages_for_model = [*messages_for_model, response.result[0],
-                *[ToolMessage(content=encode(rejection), tool_call_id=call["id"], status="error") for call in [*calls,*invalid_calls]]]
-        raise ValueError("No valid tool call")
+                if call['name']!='write_todos':
+                    with trace.call('LangGraph','dispatch.choose',dict(available=names)) as out:
+                        out.update(action=call['name'],**call['args'])
+            return None
+        rejection=dict(status='not_executed',available=names,schema_errors=schema_errors,
+            invalid_json=[dict(tool=call['name'],error=call.get('error')) for call in invalid_calls],
+            remaining_keyword_calls=None,
+            requested_keyword_calls=sum(call['name']=='expand' for call in calls),
+            review_services=t.context['requested'],eligible_origins=t.untried_origins,
+            invalid_arguments=[call['name'] for call in calls if not t.valid(call['name'],call['args'])],
+            observed_queries=[q['observation'] for q in t.queries],
+            plan_errors={call['name']:t.plan_errors(call['args'].get('todos') if call['name']=='write_todos' else call['args'].get('plan'),
+                call['args'].get('final_answer'),closing=call['name']=='finish') for call in calls if call['name'] in ('write_todos','ask','finish')},
+            current_plan=t.todos,
+            instruction='No calls in this batch were executed. Correct the schema errors or choose another action. Ask/finish must be alone. Finish requires a nonempty final answer. Table widths and selected flight prices must match the current data.')
+        feedback=t.record('validation',call_ids=[call.get('id') for call in [*calls,*invalid_calls]],**rejection)
+        messages=[ToolMessage(content=feedback,tool_call_id=call['id'],status='error')
+                  for call in [*calls,*invalid_calls] if call.get('id')]
+        return dict(messages=messages or [SystemMessage(content=feedback)],jump_to='model')
 
 
 class Turn:

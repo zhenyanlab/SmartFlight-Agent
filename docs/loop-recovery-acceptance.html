@@ -1,0 +1,363 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SmartFlight 主循环改进验收报告</title><style>
+:root{--ink:#142b39;--muted:#536977;--line:#dce6eb;--teal:#087e82;--blue:#355dab;--amber:#98612b;--bg:#f2f6f8}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:85px}body{margin:0;color:var(--ink);background:var(--bg);font:16px/1.75 system-ui,"Microsoft YaHei",sans-serif}a{color:var(--teal)}main{max-width:1190px;margin:auto;padding:30px 26px 70px}header{padding:38px;background:#142f40;color:white;border-radius:20px}header p{max-width:880px;color:#d5e2eb}h1{font-size:38px;line-height:1.25;letter-spacing:-1px;margin:10px 0 18px}h2{font-size:25px;line-height:1.4;margin:0 0 16px}h3{font-size:18px;margin:16px 0 8px}p{margin:8px 0 14px}.eyebrow{font-size:12px;font-weight:750;letter-spacing:2px;text-transform:uppercase;color:#75d0ce}.meta{font-size:13px;color:#b2c8d8}.pill{display:inline-block;background:#23495c;color:#e3f1f7;border-radius:30px;padding:5px 13px;margin:5px 8px 0 0;font-size:13px}nav{position:sticky;top:0;background:#f2f6f8f5;backdrop-filter:blur(10px);z-index:5;display:flex;gap:8px;padding:14px 0;overflow:auto;white-space:nowrap}nav a{padding:6px 13px;text-decoration:none;color:var(--muted);border:1px solid var(--line);border-radius:30px;background:white;font-size:14px}nav a:hover{border-color:var(--teal);color:var(--teal)}section{background:white;border:1px solid var(--line);border-radius:18px;margin:16px 0 24px;padding:30px}section .num{color:var(--teal);font-weight:750;font-size:12px;letter-spacing:2px}.lead{font-size:18px}.muted,small{color:var(--muted)}.callout{background:#eaf5f4;border-left:4px solid var(--teal);padding:16px 20px;margin:18px 0}.warn{background:#fbf4e9;border-color:#b78037}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.card{padding:20px;background:#f7f9fb;border:1px solid var(--line);border-radius:12px}.card h3{margin-top:0}ul,ol{padding-left:23px}li{margin:6px 0}pre{background:#122b3b;color:#e4eef6;padding:20px;border-radius:12px;overflow:auto;font:13px/1.75 Consolas,monospace;tab-size:4;white-space:pre}code{font:0.88em Consolas,monospace;overflow-wrap:anywhere}p code,td code,li code{background:#edf2f6;padding:2px 4px;border-radius:4px}.table{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:13px 15px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{background:#eef4f6}td:first-child{font-weight:650;min-width:125px}.diagram{overflow:auto;background:#f8fbfc;border-radius:14px;border:1px solid var(--line);padding:12px}.diagram svg{display:block;width:100%;min-width:760px;height:auto}.diagram text{font-family:system-ui,"Microsoft YaHei",sans-serif;fill:#173346;font-size:15px}.diagram .small{font-size:12px;fill:#546f7f}.diagram .label{font-size:13px;fill:#087e82}.node{fill:white;stroke:#bbd3de;stroke-width:1.4}.node-primary{fill:#e5f4f2;stroke:#27888b;stroke-width:1.6}.node-warn{fill:#fff5e5;stroke:#c49453;stroke-width:1.4}.edge{fill:none;stroke:#668a9a;stroke-width:1.7;marker-end:url(#arrow)}.edge-teal{fill:none;stroke:#218e8e;stroke-width:2;marker-end:url(#arrow)}.dash{stroke-dasharray:5 4}.buttons{display:flex;flex-wrap:wrap;gap:10px;margin:15px 0}button{font:inherit;cursor:pointer;border:1px solid #b7ced7;border-radius:9px;background:white;padding:8px 15px;color:var(--ink)}button[aria-pressed="true"]{background:var(--teal);border-color:var(--teal);color:white}button:focus-visible,a:focus-visible{outline:3px solid #efb34d;outline-offset:3px}.detail-panel{min-height:100px;padding:18px 20px;background:#eef5f8;border-radius:12px}details{border-top:1px solid var(--line);padding:16px 0}summary{cursor:pointer;font-weight:650}.status{display:inline-block;padding:2px 9px;border-radius:20px;background:#eaf5f4;color:#126867;font-size:12px}.foot{font-size:13px;color:var(--muted)}.nowrap{white-space:nowrap}
+@media(max-width:760px){main{padding:14px}header,section{padding:22px}h1{font-size:29px}.grid{grid-template-columns:1fr}nav{gap:6px}.diagram{padding:8px}h2{font-size:22px}}
+@media print{body{background:white;font-size:12px}main{max-width:none;padding:0}nav,.buttons{display:none}header{background:#eef4f6;color:#142f40}header p,.meta{color:#405866}section{break-inside:avoid;border-radius:0;padding:18px}.diagram svg{min-width:0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:10px}.grid{grid-template-columns:1fr 1fr}details{break-inside:avoid}}
+</style></head><body><main><header><div class="eyebrow">Acceptance / 2026-12-08</div><h1>SmartFlight 主循环错误恢复<br>修改与点到点验收报告</h1><p>第一项改进已实现：工具调用校验失败写入正式图状态，由同一主循环继续决策。真实 DeepSeek 在酒店改期时自然触发错误并修正交付；没有人为制造供应商随机故障。</p></header>
+<section><h2>结论：错误恢复通过；旅行答案仍有语义缺口</h2><p>本轮从 React 页面提交 3 个隔离会话、6 轮真实模型请求任务，覆盖 4 个验收目标。6 轮均正常结束；正常结束不等于业务全部通过。下表分别记录结果，不将部分通过算作全面通过。</p><div class="table"><table><tr><th>验收目标</th><th>结论</th><th>实际结果</th></tr>
+<tr><td>上海三日游 → 补充“济南往返”</td><td>部分通过</td><td>济南起终点、上海目的地、12/9晚到与12/11晚回承接正确；有最终行程，刷新一致。首轮未经确认推断“常驻济南”；补答后推荐不支持晚到的酒店，虽提示联系酒店，仍未消除21:30落地与入住的冲突。</td></tr>
+<tr><td>简单酒店查询不强制计划</td><td>部分通过</td><td>只调用 hotels → finish，无机票/景点/计划步骤；推荐大床房报价符合预算，2晚价格正确，刷新一致。但备注称“均不支持延迟入住”，与机场接驳酒店 late_arrival_supported=true 冲突；侧栏仍出现无关航班建议。</td></tr>
+<tr><td>改期、改预算、双床双早及计划证据</td><td>通过本项验收</td><td>12/17–19重新查询，预算500；选择双床双早480 CNY/晚、2晚960。第一次finish引用不存在的答案ID 3，程序拒绝且未交付；模型收到错误后改为实际查询/用户证据，3项计划完成，最终答案与计划刷新一致。本轮酒店只查一次。</td></tr>
+<tr><td>缺参数追问 → 刷新 → 补答</td><td>通过承接与恢复验收</td><td>首次ask且无供应商调用；刷新问题不丢失。补充济南、12/10、单程、1成人、经济舱直飞后正确查询TNA→SYX并交付3个直飞报价，刷新一致。额外文案如附加费范围未做全面语义认证。</td></tr></table></div><div class="callout warn">本次没有声称全部64条通过，没有重新跑完整测试集，也没有修复所有旅行语义问题。范围是方案第一项的循环机制；提示词模块化、前置重复解析与新的等待状态设计尚未实施。</div></section>
+<section><h2>代码具体改了什么</h2><ol><li><code>wrap_model_call</code> 去掉固定两次生成的内层纠错，只执行本步模型调用和既有网络重试。</li><li>新增 <code>after_model</code> 图钩子，在工具执行前复用参数、批次、计划及报价引用检查；schema无效同样不执行。</li><li>校验失败用既有 <code>Turn.record</code> 保存 validation 观察，带call_id、not_executed及错误；生成ToolMessage进入正式图消息，jump_to=model。无调用时使用系统反馈，不伪造调用。</li><li>合法调用进入原工具路径；ask/finish保留原职责。没有新增关键词、正则语义判断或固定旅行步骤，没有改主提示词。</li></ol><p>业务代码：backend/src/smartflight/services/trip_graph.py。仍保留网络有限重试、取消及recursion_limit=64。新增after_model占用图步骤，64不是64次模型调用；长任务容量尚未做全量压力回归。执行期异常的全面分类不在本次改造范围内。</p></section>
+<section><h2>真实错误恢复证据</h2><p>实际模型调用顺序：<code>write_todos + hotels → finish（拒绝）→ finish（修正后通过）</code>。没有重新发送用户请求、没有脚本改写最终答案，也没有额外供应商重查。</p><pre>{
+  &quot;status&quot;: &quot;not_executed&quot;,
+  &quot;call_ids&quot;: [
+    &quot;call_00_363p0ial4WJSEsd2YAS91609&quot;
+  ],
+  &quot;observation_id&quot;: 4,
+  &quot;plan_errors&quot;: {
+    &quot;finish&quot;: [
+      {
+        &quot;task&quot;: 2,
+        &quot;error&quot;: &quot;Evidence source or answer section does not exist.&quot;,
+        &quot;reference&quot;: {
+          &quot;id&quot;: 3,
+          &quot;source&quot;: &quot;answer&quot;,
+          &quot;section&quot;: &quot;rows&quot;
+        }
+      },
+      {
+        &quot;task&quot;: 3,
+        &quot;error&quot;: &quot;Evidence source or answer section does not exist.&quot;,
+        &quot;reference&quot;: {
+          &quot;id&quot;: 3,
+          &quot;source&quot;: &quot;answer&quot;,
+          &quot;section&quot;: &quot;notes&quot;
+        }
+      }
+    ]
+  }
+}</pre><p>修改前的脚本模型图级回归在两次错误后抛 No valid tool call；修改后，连续三次错误后仍可在图预算内完成，持续错误则按预算退出。脚本检查与真实模型验收分开记录，不能据此断言同一真实案例修改前一定失败。</p></section>
+<section><h2>环境和证据</h2><ul><li>测试地址：<a href="http://127.0.0.1:8023">http://127.0.0.1:8023</a>；仅本机。</li><li>专用MySQL数据库：smartflight_loop_test_20261208（本机3307）；未清空或重启共享业务库和服务。</li><li>真实模型：项目配置DeepSeek；独立供应商8022 / v2 / success / standard，受控报价版本1，稳定模拟样本。</li><li>前端复用当前构建产物，本次未修改前端；刷新检查覆盖最终答案、3项计划和待答问题。</li><li>数据库审计核对所有选中机酒的query_id、option、价格，以及计划引用存在性；语义充分性另以表中结论为准。</li><li>辅助图/协议测试15项通过（脚本模型），含3次错误后恢复、图预算、空调用、未知工具、缺参数、无效JSON、无效混合批次不部分执行及原计划证据回归。</li></ul><p>命令：<code>python -m pytest tests/test_loop_recovery.py tests/test_plan_evidence.py -q --junitxml=../../deployment/test-data/loop-20261208/protocol-tests.xml</code></p><p>证据目录：<code>deployment/test-data/loop-20261208/</code>：results.json、audit.json、protocol-tests.xml。源码基线ee5758b加工作区修改；当前trip_graph.py SHA256：<code>9ed068c735aa6764439dec3b20605c85963b9f35cd8f008c15419fc9b08ad89a</code>。代码尚未提交。</p></section>
+<section><h2>6轮原始输入、工具顺序与最终输出</h2><details><summary>上海 三日游 这个周三晚上到 周五晚上飞机回济南</summary><p>Turn：<code>f070fb3b-382a-4e9f-855f-b3d18572ffa2</code><br>Session：<code>092b0555-f7aa-4141-aca9-0bbb1e0c4837</code></p><p>公开工具调用：flights → directory → nearby → route → finish</p><pre>{
+  &quot;rows&quot;: [
+    [
+      &quot;12/9 周三&quot;,
+      &quot;19:00–21:30&quot;,
+      &quot;济南遥墙 TNA → 上海虹桥 SHA（MU 直飞，已选定报价选项9）&quot;,
+      &quot;落地后建议直接入住酒店，不再安排景点&quot;
+    ],
+    [
+      &quot;12/9 周三&quot;,
+      &quot;夜间&quot;,
+      &quot;住上海（外滩/人民广场一带最方便次日出行）&quot;,
+      &quot;酒店未查询，需要我可另出报价&quot;
+    ],
+    [
+      &quot;12/10 周四&quot;,
+      &quot;09:00–11:00&quot;,
+      &quot;上海博物馆（5A，模拟样本：门票60元、需预约、周一闭馆、17:00闭馆、建议90分钟、步行至锚点10分钟）&quot;,
+      &quot;当日为周四，不在闭馆日；预约与开放时间需自行核实&quot;
+    ],
+    [
+      &quot;12/10 周四&quot;,
+      &quot;傍晚–夜间&quot;,
+      &quot;东方明珠广播电视塔（模拟样本：06:00–22:00，无预约要求，建议90分钟）&quot;,
+      &quot;夜景时段参观，塔上/江边风大注意保暖&quot;
+    ],
+    [
+      &quot;12/11 周五&quot;,
+      &quot;上午–午后&quot;,
+      &quot;外滩沿江散步（模拟样本：06:00–22:00，免费，建议90分钟），午后回酒店取行李&quot;,
+      &quot;外滩与两处景点同属中心区，样本显示步行400–900米&quot;
+    ],
+    [
+      &quot;12/11 周五&quot;,
+      &quot;约17:00&quot;,
+      &quot;前往虹桥机场（样本给出机场接驳约60分钟，仅作测试参考）&quot;,
+      &quot;19:00 虹桥 → 21:30 济南遥墙（MU 直飞）&quot;
+    ]
+  ],
+  &quot;notes&quot;: [
+    &quot;机票以 SGD 计价（用户未指定币种，按默认 SGD 标注），酒店预算与币种另算，不应混用。&quot;,
+    &quot;判定常驻济南依据「周五晚上飞机回济南」；若你实际从其他城市出发，请告知，我可改查出发地。&quot;,
+    &quot;本次只查了航班与景点，未查酒店：12/9、12/10 共需 2 晚住宿，如有预算/星级偏好我可再查。&quot;,
+    &quot;上海景点目录与附近查询只返回 3 个固定样本（上海博物馆、外滩、东方明珠广播电视塔），因此行程不含更多景点；这些样本的开放时间、票价、预约要求均为合成测试数据，未经官方核实。&quot;,
+    &quot;航班报价为模拟样本，检索时间 2026-12-08，价格与舱位不代表真实可订状态。&quot;,
+    &quot;同日另有更便宜的含中转往返（如选项17，184.62 SGD）但两端时间与你「晚到、晚回」的要求冲突，故未选。&quot;
+  ],
+  &quot;columns&quot;: [
+    &quot;日期&quot;,
+    &quot;时段&quot;,
+    &quot;安排&quot;,
+    &quot;依据/提示&quot;
+  ],
+  &quot;summary&quot;: &quot;已按「周三（12/9）晚到、周五（12/11）晚飞回济南」排出上海三日游：往返机票各含一段直飞，去程 MU 19:00 济南→上海虹桥 21:30，回程 MU 19:00 虹桥→济南 21:30（同一报价内 300.00 SGD/人，模拟样本）。行程按抵达当晚只入住、周四集中看馆+夜景、周五白天轻松活动后赴机场来安排。所有机票、景点数据均为模拟样本，非真实可订库存。&quot;,
+  &quot;selected_hotels&quot;: [],
+  &quot;selected_flights&quot;: [
+    {
+      &quot;option&quot;: 9,
+      &quot;query_id&quot;: 1,
+      &quot;suitability&quot;: &quot;唯一同时满足「周三晚上到（19:00起飞、21:30抵虹桥）」与「周五晚上飞回济南（19:00起飞、21:30到）」的直飞往返组合，两段均为 MU 直飞、单程2小时30分，往返合计 300.00 SGD/人。&quot;,
+      &quot;total_price&quot;: 300.0
+    }
+  ]
+}</pre></details><details><summary>只查杭州酒店，2026年12月10日入住、12日退房，1位成人，大床房，人民币每晚600元以内。不需要机票和景点，也不用列任务计划。</summary><p>Turn：<code>c71ef593-119f-4cad-97c9-a72b49ad5060</code><br>Session：<code>a89f8117-5e76-4100-b9f6-5a9e33c20f8e</code></p><p>公开工具调用：hotels → finish</p><pre>{
+  &quot;rows&quot;: [
+    [
+      &quot;2&quot;,
+      &quot;模拟·杭州临景大床酒店&quot;,
+      &quot;大床房（king）&quot;,
+      &quot;5 星 / 4.6&quot;,
+      &quot;560 CNY&quot;,
+      &quot;1120 CNY&quot;,
+      &quot;250 米&quot;,
+      &quot;无早餐；不可免费取消（取消费 280 CNY）&quot;
+    ],
+    [
+      &quot;3&quot;,
+      &quot;模拟·杭州机场接驳酒店&quot;,
+      &quot;大床房（king）&quot;,
+      &quot;4 星 / 4.5&quot;,
+      &quot;320 CNY&quot;,
+      &quot;640 CNY&quot;,
+      &quot;约 18 公里&quot;,
+      &quot;含 1 份早餐；免费取消&quot;
+    ],
+    [
+      &quot;1&quot;,
+      &quot;模拟·杭州临景双床酒店（非大床房）&quot;,
+      &quot;双床房（twin）&quot;,
+      &quot;4 星 / 4.8&quot;,
+      &quot;480 CNY&quot;,
+      &quot;960 CNY&quot;,
+      &quot;400 米&quot;,
+      &quot;含 2 份早餐；免费取消&quot;
+    ]
+  ],
+  &quot;notes&quot;: [
+    &quot;以上均为模拟样本（fixture），报价时间戳为受控样本版本，不代表实时房价、库存或可订性。&quot;,
+    &quot;首选选项 2：唯一符合“大床房 + 每晚 600 元以内”且靠近西湖（250 米）的报价，但不可免费取消且不含早餐。&quot;,
+    &quot;若更看重价格与免费取消，选项 3 每晚 320 元，但距西湖约 18 公里、地铁步行 15 分钟，适合航班接驳场景。&quot;,
+    &quot;选项 1 价格更低且含早餐，但房型为双床房，不符合“大床房”要求，仅列出供参考。&quot;,
+    &quot;入住时间均为 14:00、退房 12:00，均不支持延迟入住，请留意到达时间。&quot;,
+    &quot;按用户要求，未查询机票与景点，也未建立任务计划。&quot;
+  ],
+  &quot;columns&quot;: [
+    &quot;选项&quot;,
+    &quot;酒店&quot;,
+    &quot;房型&quot;,
+    &quot;星级/评分&quot;,
+    &quot;每晚价格&quot;,
+    &quot;2 晚合计&quot;,
+    &quot;距西湖&quot;,
+    &quot;早餐/取消&quot;
+  ],
+  &quot;summary&quot;: &quot;杭州酒店模拟报价：2026-12-10 入住、12-12 退房（2 晚），1 位成人、1 间房，人民币每晚 600 元以内共 3 份，其中 2 份为大床房。以下价格为模拟样本，非真实房价或可订状态。&quot;,
+  &quot;selected_hotels&quot;: [
+    {
+      &quot;option&quot;: 2,
+      &quot;query_id&quot;: 1,
+      &quot;nightly_price&quot;: 560.0
+    },
+    {
+      &quot;option&quot;: 3,
+      &quot;query_id&quot;: 1,
+      &quot;nightly_price&quot;: 320.0
+    }
+  ],
+  &quot;selected_flights&quot;: []
+}</pre></details><details><summary>济南往返</summary><p>Turn：<code>2f997b99-d3b0-4b33-b506-9d2c0c939e80</code><br>Session：<code>092b0555-f7aa-4141-aca9-0bbb1e0c4837</code></p><p>公开工具调用：hotels → route → finish</p><pre>{
+  &quot;rows&quot;: [
+    [
+      &quot;12/9 周三&quot;,
+      &quot;19:00–21:30&quot;,
+      &quot;济南遥墙 TNA → 上海虹桥 SHA（MU 直飞，询价单1 选项9）&quot;,
+      &quot;落地后直接入住酒店，不再安排景点&quot;
+    ],
+    [
+      &quot;12/9 周三&quot;,
+      &quot;约22:30 起&quot;,
+      &quot;入住上海临景双床酒店（询价单4 选项1，480 CNY/晚，2晚共960 CNY）&quot;,
+      &quot;样本显示前台入住时间14:00、不支持晚到；21:30 落地后请提前与酒店确认保留房间&quot;
+    ],
+    [
+      &quot;12/10 周四&quot;,
+      &quot;09:00–11:00&quot;,
+      &quot;上海博物馆（5A 模拟样本：门票60元、需预约、周一闭馆、17:00闭馆、建议90分钟）&quot;,
+      &quot;当日周四不在闭馆日；距推荐酒店约400米，预约与开放须自行核实&quot;
+    ],
+    [
+      &quot;12/10 周四&quot;,
+      &quot;傍晚–夜间&quot;,
+      &quot;东方明珠广播电视塔（模拟样本：06:00–22:00，建议90分钟，无预约要求）&quot;,
+      &quot;夜景时段登塔，江边风大注意保暖&quot;
+    ],
+    [
+      &quot;12/11 周五&quot;,
+      &quot;上午–午后&quot;,
+      &quot;外滩沿江散步（模拟样本：06:00–22:00，免费，建议90分钟），午后回酒店取行李&quot;,
+      &quot;酒店12:00退房，可先寄存行李&quot;
+    ],
+    [
+      &quot;12/11 周五&quot;,
+      &quot;约17:00&quot;,
+      &quot;前往虹桥机场（样本机场接驳约60分钟，仅测试参考）&quot;,
+      &quot;19:00 虹桥 → 21:30 济南遥墙（MU 直飞，同一往返报价）&quot;
+    ]
+  ],
+  &quot;notes&quot;: [
+    &quot;机票以 SGD 计价（用户未指定币种，按默认 SGD 标注）；酒店以 CNY 计价，两者币种与预算相互独立，不做换算合并。&quot;,
+    &quot;航班与景点证据为 2026-12-08 当天查询，日期/航线未变，故未重复询价；价格与舱位不代表真实可订状态。&quot;,
+    &quot;酒店是本次新增查询的模拟报价，共4个选项：另一选项「机场接驳酒店」320 CNY/晚、支持晚到、含免费接机，但距上海博物馆约18公里，只适合以机场为中心；「亲子花园酒店」820 CNY/晚、距馆6公里，性价比一般。如需改选请告知。&quot;,
+    &quot;上海景点目录只返回3个固定模拟样本（上海博物馆、外滩、东方明珠广播电视塔），不含更多景点，因此行程仅有这些。&quot;,
+    &quot;样本未提供景点间真实交通耗时与官方开放/票务核实，时间点为按建议参观时长估算，出行前请自行核实。&quot;,
+    &quot;同日更便宜的中转往返（如询价单1 选项17，184.62 SGD）两端时刻与「晚到、晚回」冲突，未选。&quot;
+  ],
+  &quot;columns&quot;: [
+    &quot;日期&quot;,
+    &quot;时段&quot;,
+    &quot;安排&quot;,
+    &quot;依据/提示&quot;
+  ],
+  &quot;summary&quot;: &quot;确认按「济南往返、周三（12/9）晚到上海、周五（12/11）晚飞回济南」出这份三日行程：往返机票沿用 2026-12-08 当天已查的模拟报价（询价单1，选项9：MU 直飞两段，去程 19:00 济南遥墙→21:30 上海虹桥，回程 19:00 虹桥→21:30 济南遥墙，300.00 SGD/人）。住宿为本次新查的模拟报价（询价单4，2 晚，人民币计价）：推荐选项1「模拟·上海临景双床酒店」480 CNY/晚、距上海博物馆约400米、可免费取消。景点只有三个固定模拟样本，行程据此安排。所有数据均为模拟样本，不是真实可订库存。&quot;,
+  &quot;selected_hotels&quot;: [
+    {
+      &quot;option&quot;: 1,
+      &quot;query_id&quot;: 4,
+      &quot;nightly_price&quot;: 480.0
+    }
+  ],
+  &quot;selected_flights&quot;: [
+    {
+      &quot;option&quot;: 9,
+      &quot;query_id&quot;: 1,
+      &quot;suitability&quot;: &quot;唯一同时满足「12/9 晚间抵达上海（19:00 起飞、21:30 抵虹桥）」与「12/11 晚间飞回济南（19:00 起飞、21:30 抵达）」的直飞往返组合，两段均为 MU 直飞、单程约2小时30分，往返合计 300.00 SGD/人。&quot;,
+      &quot;total_price&quot;: 300.0
+    }
+  ]
+}</pre></details><details><summary>整体推迟一周，改为12月17日入住、19日退房；每晚预算改成500元，只要双床且含双早。请维护任务计划，说明最终完成依据。仍然不要机票和景点。</summary><p>Turn：<code>5fdef529-82b3-4dc9-a9d4-76e33e150ae8</code><br>Session：<code>a89f8117-5e76-4100-b9f6-5a9e33c20f8e</code></p><p>公开工具调用：write_todos → hotels → finish → finish</p><pre>{
+  &quot;rows&quot;: [
+    [
+      &quot;1&quot;,
+      &quot;模拟·杭州临景双床酒店&quot;,
+      &quot;双床房（twin）&quot;,
+      &quot;4 星 / 4.8&quot;,
+      &quot;480 CNY&quot;,
+      &quot;960 CNY&quot;,
+      &quot;400 米&quot;,
+      &quot;每间含 2 份早餐；免费取消&quot;,
+      &quot;符合全部条件&quot;
+    ],
+    [
+      &quot;2&quot;,
+      &quot;模拟·杭州机场接驳酒店&quot;,
+      &quot;大床房（king）&quot;,
+      &quot;4 星 / 4.5&quot;,
+      &quot;320 CNY&quot;,
+      &quot;640 CNY&quot;,
+      &quot;约 18 公里&quot;,
+      &quot;每间含 1 份早餐；免费取消&quot;,
+      &quot;不符合（非双床、早餐仅 1 份）&quot;
+    ]
+  ],
+  &quot;notes&quot;: [
+    &quot;完成依据一：按新日期与预算执行了一次酒店查询（query_id 2：杭州 2026-12-17 至 2026-12-19，1 位成人，1 间房，每晚≤500 CNY），共观察到 2 份报价。&quot;,
+    &quot;完成依据二：在该次结果中逐项核对 room_type=twin 且 breakfasts_per_room≥2，仅选项 1 全部命中，因此作为唯一推荐；选项 2 为大床房、每间仅 1 份早餐，不符合。&quot;,
+    &quot;12 月 10—12 日的旧报价（query_id 1）在日期与预算上均已失效，未作为本次房价证据；酒店名仅供参考，不作为当前报价使用。&quot;,
+    &quot;推荐选项 1：双床房、每间含 2 份早餐、480 CNY/晚（2 晚合计 960 CNY）、免费取消、距西湖约 400 米、地铁步行约 6 分钟，样本显示尚有 3 间。&quot;,
+    &quot;选项 2 每晚 320 CNY 更便宜且可免费取消，但房型与早餐不符要求，仅列出备查；它距西湖约 18 公里，地铁步行约 15 分钟。&quot;,
+    &quot;两家酒店的入住时间为 14:00、退房 12:00；选项 1 不支持延迟入住，若晚于前台时间到达需另行与酒店确认（样本未提供保障）。&quot;,
+    &quot;以上均为模拟样本，时间戳为受控样本版本，不代表实时房价、库存、可订性或官方信息。&quot;,
+    &quot;按你的要求，本轮未查询机票、未查询景点、未生成行程路线；任务计划 3 项均已完成。&quot;
+  ],
+  &quot;columns&quot;: [
+    &quot;选项&quot;,
+    &quot;酒店&quot;,
+    &quot;房型&quot;,
+    &quot;星级/评分&quot;,
+    &quot;每晚价格&quot;,
+    &quot;2 晚合计&quot;,
+    &quot;距西湖&quot;,
+    &quot;早餐/取消&quot;,
+    &quot;是否符合条件&quot;
+  ],
+  &quot;summary&quot;: &quot;杭州酒店模拟报价：2026-12-17 入住、12-19 退房（2 晚），1 位成人、1 间房，人民币每晚 500 元以内共 2 份；其中仅 1 份同时满足「双床房 + 含双早」。以下为模拟样本，非真实房价或可订状态。&quot;,
+  &quot;selected_hotels&quot;: [
+    {
+      &quot;option&quot;: 1,
+      &quot;query_id&quot;: 2,
+      &quot;nightly_price&quot;: 480.0
+    }
+  ],
+  &quot;selected_flights&quot;: []
+}</pre></details><details><summary>帮我订一张去三亚的机票。</summary><p>Turn：<code>1da0d863-4751-431f-a24c-7ad7e16fe22e</code><br>Session：<code>1d59455a-bf8e-45fb-ae9b-ea4d6f115858</code></p><p>公开工具调用：ask</p><pre>{
+  &quot;reply&quot;: &quot;【模拟数据】仅供测试，价格、余票和景区等级均未实时核实。\n去三亚（SYX）的机票需要确认出发地和出发日期——请问您从哪个城市出发、哪天走？（是否需要返程也请说明）&quot;,
+  &quot;questions&quot;: [
+    &quot;去三亚（SYX）的机票需要确认出发地和出发日期——请问您从哪个城市出发、哪天走？（是否需要返程也请说明）&quot;
+  ]
+}</pre></details><details><summary>济南出发，2026年12月10日，单程，1位成人，经济舱，只看直飞。</summary><p>Turn：<code>da3a5d54-8b22-4dcc-b574-1f215af71f3a</code><br>Session：<code>1d59455a-bf8e-45fb-ae9b-ea4d6f115858</code></p><p>公开工具调用：flights → finish</p><pre>{
+  &quot;rows&quot;: [
+    [
+      &quot;1&quot;,
+      &quot;CZ（南航）&quot;,
+      &quot;TNA 14:30 → SYX 17:00&quot;,
+      &quot;直飞 0 经停&quot;,
+      &quot;150 分钟&quot;,
+      &quot;SGD 130.77&quot;
+    ],
+    [
+      &quot;2&quot;,
+      &quot;MU（东航）&quot;,
+      &quot;TNA 19:00 → SYX 21:30&quot;,
+      &quot;直飞 0 经停&quot;,
+      &quot;150 分钟&quot;,
+      &quot;SGD 150.00&quot;
+    ],
+    [
+      &quot;3&quot;,
+      &quot;CA（国航）&quot;,
+      &quot;TNA 08:00 → SYX 10:30&quot;,
+      &quot;直飞 0 经停&quot;,
+      &quot;150 分钟&quot;,
+      &quot;SGD 169.23&quot;
+    ]
+  ],
+  &quot;notes&quot;: [
+    &quot;以上为模拟样本数据，非真实航班，不代表实际可订舱位或最终票价；出票前请以供应商页面为准。&quot;,
+    &quot;已按您的要求只保留直飞（0 经停）方案，未查询中转航班。&quot;,
+    &quot;价格币种为 SGD（新元），未含选座、行李加购等附加费用。&quot;,
+    &quot;如需我继续安排三亚 12-10 起几晚的酒店或行程，请告知停留天数与预算（酒店预算币种可与机票不同）。&quot;
+  ],
+  &quot;columns&quot;: [
+    &quot;选项&quot;,
+    &quot;航司&quot;,
+    &quot;航段（当地时间）&quot;,
+    &quot;经停&quot;,
+    &quot;飞行时长&quot;,
+    &quot;单人往返/单程总价&quot;
+  ],
+  &quot;summary&quot;: &quot;济南遥墙（TNA）→ 三亚凤凰（SYX）2026-12-10 单程直飞经济舱，1 位成人，共查到 3 个直飞方案（模拟样本，报价币种 SGD，含税总价按供应商返回）。推荐最便宜且时间较宽松的南航 CZ 14:30 起飞方案。&quot;,
+  &quot;selected_hotels&quot;: [],
+  &quot;selected_flights&quot;: [
+    {
+      &quot;option&quot;: 1,
+      &quot;query_id&quot;: 1,
+      &quot;suitability&quot;: &quot;14:30 起飞、17:00 抵达，全程直飞 150 分钟，是三班中价格最低的一班，下午出发不必早起，抵达后还来得及入住和晚餐。&quot;,
+      &quot;total_price&quot;: 130.77
+    },
+    {
+      &quot;option&quot;: 3,
+      &quot;query_id&quot;: 1,
+      &quot;suitability&quot;: &quot;08:00 起飞、10:30 抵达，若希望到三亚当天就有完整半天可用，可选这班早班直飞，但需清晨到机场。&quot;,
+      &quot;total_price&quot;: 169.23
+    },
+    {
+      &quot;option&quot;: 2,
+      &quot;query_id&quot;: 1,
+      &quot;suitability&quot;: &quot;19:00 起飞、21:30 抵达，适合当天白天在济南仍有安排的情况，晚间到达后直接入住。&quot;,
+      &quot;total_price&quot;: 150.0
+    }
+  ]
+}</pre></details></section><section><h2>下一步</h2><p>优先处理提示词与证据上下文职责，针对“全体属性泛化”和“晚到酒店冲突”做同场景DSH实跑对照，再改SmartFlight并重跑。不要用新增字符串规则补丁修正这些语义问题。</p></section></main></body></html>

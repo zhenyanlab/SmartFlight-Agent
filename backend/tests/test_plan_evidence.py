@@ -85,21 +85,16 @@ def test_plan_update_can_share_batch_with_independent_lookup():
 
 def test_unfinished_plan_feedback_returns_to_same_model_for_correction():
     import json
-    from types import SimpleNamespace
-    from langchain_core.messages import AIMessage,SystemMessage,ToolMessage
+    from langchain_core.messages import AIMessage,ToolMessage
     t=turn()
     t.set_plan([dict(id=1,content='确认用户需求',status='in_progress')])
     incomplete=dict(name='finish',args=dict(reason='完成',final_answer=answer()),id='first',type='tool_call')
     corrected=dict(name='finish',args=dict(reason='按原话核对',final_answer=answer(),plan=[
         dict(id=1,content='确认用户需求',status='completed',reason='用户已给出需求',evidence=[dict(source='user',id=1)])]),id='second',type='tool_call')
-    requests=[]
-    def handler(request):
-        requests.append(request)
-        return SimpleNamespace(result=[AIMessage(content='',tool_calls=[incomplete if len(requests)==1 else corrected])])
-    request=SimpleNamespace(state={},tools=t.tools(),system_message=SystemMessage(content='test'),messages=[])
-    request.override=lambda **changes:SimpleNamespace(**changes)
-    result=trip_graph.Dispatch(t).wrap_model_call(request,handler)
-    feedback=next(m for m in requests[1].messages if isinstance(m,ToolMessage))
+    dispatch=trip_graph.Dispatch(t)
+    result=dispatch.after_model(dict(messages=[AIMessage(content='',tool_calls=[incomplete])]),None)
+    feedback=next(m for m in result['messages'] if isinstance(m,ToolMessage))
     assert json.loads(feedback.content)['plan_errors']['finish'][0]['task']==1
-    assert result.result[0].tool_calls==[corrected]
+    assert result['jump_to']=='model'
+    assert dispatch.after_model(dict(messages=[AIMessage(content='',tool_calls=[corrected])]),None) is None
     assert not t.accepted and t.todos[0]['status']=='in_progress'  # No tool executed by validation.

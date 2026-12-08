@@ -1,4 +1,3 @@
-import { Attractions } from './Attractions'
 import { FlightFilters } from './FlightFilters'
 import { Hotels } from "./Hotels"
 import type { FlightOption, FilterTag, Itinerary } from '../types'
@@ -49,7 +48,6 @@ export function ChatMessage({
       {!finalAnswer?.rows.length && Boolean(trip?.itinerary?.length) && <section className="journey"><h3>建议行程</h3>
         {trip!.itinerary.map((day,i)=><article key={i}><b>第 {i+1} 天</b><p>{day.replace(/^(第\s*\d+\s*天|Day\s*\d+)\s*[：:·—-]?\s*/i,'')}</p></article>)}
         <small>景点开放时间和预约要求请在出发前核对。</small></section>}
-      {trip?.attractions && <Attractions data={trip.attractions}/>}
       {(trip?.hotel_summary || !!trip?.hotels?.length) && <Hotels trip={trip!}/>}
       {hasFlights && trip?.hotel_summary && <h3>航班选择</h3>}
       {hasFlights ? (
