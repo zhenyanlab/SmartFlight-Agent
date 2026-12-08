@@ -106,7 +106,7 @@ export function TurnSummary({run,previous,steps,suggest,more}:Props){
   }).join('\n')
   const report=taskReport(steps,run.done)
   const blocks=[['计划',plan],['执行',execution],...(screening?[['筛选',screening]]:[]),...(audit?[['取舍复核',audit.decisions.join('\n')]]:[]),['结果',outcome],['复盘',[...(run.done?incomplete:[]),finalReview].filter(Boolean).join('\n')]]
-  const visible=report.rows.length?blocks.filter(([name])=>name!=='计划'&&name!=='复盘'&&name!=='取舍复核')
+  const visible=(report.planManaged||report.rows.length)?blocks.filter(([name])=>name!=='计划'&&name!=='复盘'&&name!=='取舍复核')
     .map(([name,text])=>name==='执行'?['依据',sources.join('\n')||'可展开核对实际调用。']: [name,text]):blocks
   function save(){
     const text=['本轮提问',run?.question,report.text,...visible.flat(),...(audit?[audit.decisions.join("\n"),finalReview]:[]),details,change?'与上轮相比\n'+change:'',next?'下次建议\n'+next:'','根据本轮页面记录整理，未写入长期记忆。'].filter(Boolean).join('\n\n')

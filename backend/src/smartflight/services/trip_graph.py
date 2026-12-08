@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from typing import Literal
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import AgentMiddleware, TodoListMiddleware, hook_config
+from langchain.agents.middleware import AgentMiddleware, hook_config
 from langchain_core.messages import SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
@@ -29,6 +29,20 @@ class Finding(BaseModel):
     service: Key
     finding: str
     next_action: str
+
+
+class PlanEvidence(BaseModel):
+    source: Literal['query', 'observation', 'user', 'answer']
+    id: int = Field(ge=1, description='Existing source ID from plan_evidence, a query result, or current delivery_id for this finish.')
+    section: Literal['summary', 'rows', 'notes'] | None = Field(default=None, description='Required only for answer references.')
+
+
+class PlanItem(BaseModel):
+    id: int = Field(ge=1, description='Stable task ID. Preserve existing IDs; cancel obsolete work with a reason instead of deleting it.')
+    content: str = Field(min_length=1, description='Model-chosen action and acceptance criterion, in Chinese.')
+    status: Literal['pending', 'in_progress', 'completed', 'cancelled', 'blocked']
+    reason: str = Field(default='', description='Concise public completion evidence, cancellation reason, or unresolved blocker. Required for terminal statuses.')
+    evidence: list[PlanEvidence] = Field(default_factory=list)
 
 
 class FlightSelection(BaseModel):
@@ -161,13 +175,25 @@ Keep each offer's legs and price intact, label separate tickets, and do not mix 
 Use selected_hotels to reference hotel offers with their query's dates and nightly prices. Optional table
 columns/rows must have matching widths. A simple lookup can finish with a concise summary.
 No second model rewrites your final answer.
+Maintain your optional plan through write_todos. Its stable task IDs, statuses and evidence
+also appear in the UI. Revise it for the latest request; cancel obsolete tasks with reasons.
+Completed tasks cite actual query/observation/user IDs or answer sections and explain how
+those facts meet the task. Source existence is checked by code; judging relevance is your job.
+At finish, account for every planned task as completed, cancelled or blocked. Blocked work
+is allowed in a partial delivery: explain limitations in final_answer.notes. Do not mark
+unfinished work complete just to exit. Pass the final plan in finish(plan=...) atomically;
+you do not need an extra planning call. Use the supplied delivery_id for this answer's
+summary/rows/notes evidence. ask may also update the plan and leave work pending.
+Never invent source IDs. With no plan, a simple query may finish directly.
 """
 
 TODO = """Use write_todos for a multi-step plan and meaningful strategy changes. Skip it for
 a simple single-service lookup. Do not spend a model step rewriting the list after each
 ordinary result: execution progress is recorded separately. Each item is a concise,
-concrete Chinese action and acceptance criterion. Use pending, in_progress or completed.
-Do not mark unexecuted actions complete. The app separately records actual execution."""
+concrete Chinese action and acceptance criterion. Use pending, in_progress, completed,
+cancelled or blocked. Completed items need evidence and a public reason. Cancelled/blocked
+items need a reason. Preserve IDs and include the complete updated list. Never mark
+unexecuted actions complete; the application records actual execution separately."""
 
 
 def encode(obj):
@@ -195,19 +221,13 @@ class Dispatch(AgentMiddleware):
         if self.turn.closed or self.turn.accepted:
             self.turn.closed=True
             with trace.call("LangGraph","dispatch.choose",{"source":"TripReflection"}) as out:
-                out.update(action="finish",reason="已根据实际工具结果完成复核，提交本轮结果。")
+                out.update(action="finish",reason="模型已提交最终答复，格式与引用校验通过。")
             return {"jump_to":"end"}
         return None
 
     def wrap_model_call(self, request, handler):
         t=self.turn
         raise_if_progress_cancelled(trace.progress_id())
-        todos=request.state.get("todos",[])
-        if todos and todos!=t.todos:
-            t.todos=list(todos)
-            t.context["plan"]=t.todos
-            with trace.call("LangGraph","todos.publish",{}) as out:
-                out["todos"]=t.todos
         available=t.available()
         tools=[x for x in request.tools if x.name in available]
         names=[x.name for x in tools]
@@ -254,6 +274,9 @@ class Dispatch(AgentMiddleware):
                 review_services=t.context["requested"], eligible_origins=t.untried_origins,
                 invalid_arguments=[call["name"] for call in calls if not t.valid(call["name"], call["args"])],
                 observed_queries=[q['observation'] for q in t.queries],
+                plan_errors={call['name']:t.plan_errors(call['args'].get('todos') if call['name']=='write_todos' else call['args'].get('plan'),
+                    call['args'].get('final_answer'), closing=call['name']=='finish') for call in calls if call['name'] in ('write_todos','ask','finish')},
+                current_plan=t.todos,
                 instruction="No calls in this batch were executed. Correct the schema errors or choose another action. Ask/finish must be alone. Finish requires a nonempty final answer. Table widths and selected flight prices must match the current data.")
             messages_for_model = [*messages_for_model, response.result[0],
                 *[ToolMessage(content=encode(rejection), tool_call_id=call["id"], status="error") for call in [*calls,*invalid_calls]]]
@@ -280,7 +303,15 @@ class Turn:
                          sights=trip.sights or trip.only_5a or trip.planning,route=trip.planning).items() if wanted]
         self.context.update(requested=[task["service"] for task in self.tasks], ready=list(jobs))
         self.state={"skipped":{}}
-        self.todos=[]
+        plan_state=persistence.state_get(session_id,'agent_plan',{}) if session_id else {}
+        self.todos=plan_state.get('todos',[])
+        self.observations=plan_state.get('observations',[])
+        self.requests=plan_state.get('requests',[])
+        self.deliveries=plan_state.get('deliveries',[])
+        self.requests.append(dict(id=len(self.requests)+1,content=message))
+        self.delivery_id=len(self.deliveries)+1
+        self.context.update(plan=self.todos,delivery_id=self.delivery_id,
+            plan_evidence=dict(user=self.requests,observation=self.observations,answer=self.deliveries))
         self.events=[]
         self.used=set()
         self.keywords=set()
@@ -313,22 +344,25 @@ class Turn:
             return False
         if len(names) > 1 and {"ask", "finish"} & set(names):
             return False
+        if names.count('write_todos')>1:
+            return False
         return all(call["name"] in available and self.valid(call["name"], call["args"]) for call in calls)
 
     def valid(self,name,args):
         if not isinstance(args,dict):
             return False
         if name=="write_todos":
-            return isinstance(args.get("todos"),list) and bool(args.get("todos")) and all(isinstance(x,dict) and str(x.get("content","")).strip()
-                and x.get("status") in ("pending","in_progress","completed") for x in args["todos"])
+            return isinstance(args.get('todos'),list) and not self.plan_errors(args['todos'])
         if not isinstance(args.get("reason"),str) or not args["reason"].strip():
             return False
         if name=="ask":
-            return isinstance(args.get("question"),str) and bool(args["question"].strip())
+            return isinstance(args.get("question"),str) and bool(args["question"].strip()) and not self.plan_errors(args.get('plan'))
         if name=="finish":
             try:
                 answer = FinalAnswer.model_validate(args.get("final_answer"))
             except ValidationError:
+                return False
+            if self.plan_errors(args.get('plan'),answer.model_dump(),closing=True):
                 return False
             if len({(item.query_id,item.option) for item in answer.selected_flights}) != len(answer.selected_flights):
                 return False
@@ -357,8 +391,64 @@ class Turn:
                 return False
         return not ({"action","available"} & args.keys())
 
+    def plan_errors(self, todos=None, final_answer=None, closing=False):
+        try:
+            plan=[PlanItem.model_validate(item) for item in (self.todos if todos is None else todos)]
+        except (ValidationError, TypeError):
+            return ['Invalid PlanItem schema.']
+        errors=[]
+        ids=[item.id for item in plan]
+        if len(ids)!=len(set(ids)):
+            errors.append('Task IDs must be unique.')
+        if not {item['id'] for item in self.todos} <= set(ids):
+            errors.append('Keep existing tasks; cancel obsolete tasks with a reason.')
+        for item in plan:
+            if item.status in ('completed','cancelled','blocked') and not item.reason:
+                errors.append(dict(task=item.id,error='Terminal task needs a public reason.'))
+            if item.status=='completed' and not item.evidence:
+                errors.append(dict(task=item.id,error='Completed task needs actual evidence.'))
+            if closing and item.status in ('pending','in_progress'):
+                errors.append(dict(task=item.id,error='Account for unfinished work as completed, cancelled or blocked before finish.'))
+            for ref in item.evidence:
+                if ref.source=='answer':
+                    answer=final_answer if ref.id==self.delivery_id else next((x['answer'] for x in self.deliveries if x['id']==ref.id),None)
+                    exists=ref.section is not None and bool(answer and answer.get(ref.section))
+                else:
+                    sources={'query':self.queries,'observation':self.observations,'user':self.requests}
+                    key={'query':'query_id','observation':'observation_id','user':'id'}[ref.source]
+                    exists=ref.section is None and any(x[key]==ref.id for x in sources[ref.source])
+                if not exists:
+                    errors.append(dict(task=item.id,error='Evidence source or answer section does not exist.',reference=ref.model_dump()))
+        if closing and any(item.status=='blocked' for item in plan) and not (final_answer or {}).get('notes'):
+            errors.append('Partial delivery with blocked tasks needs final_answer.notes explaining the limits.')
+        return errors
+
+    def save_plan(self):
+        self.context['plan']=self.todos
+        if self.session_id:
+            persistence.state_put(self.session_id,'agent_plan',dict(todos=self.todos,observations=self.observations,
+                requests=self.requests,deliveries=self.deliveries))
+
+    def publish_plan(self):
+        with trace.call('LangGraph','todos.publish',{}) as out:
+            out.update(todos=self.todos,evidence=dict(query=[q['observation'] for q in self.queries],
+                observation=self.observations,user=self.requests,answer=self.deliveries),delivery_id=self.delivery_id)
+
+    def set_plan(self,todos=None,final_answer=None,closing=False):
+        errors=self.plan_errors(todos,final_answer,closing)
+        if errors:
+            raise ValueError(encode(errors))
+        if todos is not None:
+            self.todos=[PlanItem.model_validate(item).model_dump() for item in todos]
+        if final_answer is not None:
+            self.deliveries.append(dict(id=self.delivery_id,answer=final_answer))
+        self.save_plan()
+        self.publish_plan()
+
     def record(self,name,**data):
-        event=dict(tool=name,**data)
+        event=dict(tool=name,observation_id=len(self.observations)+1,**data)
+        self.observations.append(event)
+        self.save_plan()
         self.events.append(event)
         with trace.call("LangGraph","dispatch.observe",dict(tool=name)) as out:
             out.update(event)
@@ -476,14 +566,18 @@ class Turn:
         if self.accepted:
             self.state["final_answer"] = review.final_answer.model_dump()
         self.caveat=review.reason if review.verdict=="accept_with_limits" else ""
-        return self.record("review",summary={"accept":"复核通过","accept_with_limits":"通过，有待核实项","revise":"需要调整","clarify":"需要确认"}[review.verdict],
+        return self.record("review",summary={"accept":"模型提交完成判断","accept_with_limits":"模型提交部分结果","revise":"需要调整","clarify":"需要确认"}[review.verdict],
                            detail=review.reason,verdict=review.verdict)
 
     def act(self,name,reason,**args):
         raise_if_progress_cancelled(trace.progress_id())
         if name not in self.available():
             raise ValueError("Unavailable tool")
+        if name=='write_todos':
+            self.set_plan(args['todos'])
+            return encode(dict(plan=self.todos,status='recorded'))
         if name=="ask":
+            self.set_plan(args.get('plan'))
             self.state["asked"]=args["question"]
             self.state["choices"]=args.get("choices") or []
             self.state["followup"]=args["question"]
@@ -508,10 +602,15 @@ class Turn:
         if name=="route":
             return self.itinerary(reason, visit_graph.RoutePlan.model_validate(args["plan"]))
         if name=="finish":
+            self.set_plan(args.get('plan'),args['final_answer'].model_dump(),closing=True)
             return self.review(TripReflection(reason=reason, verdict="accept", reviews=args.get("reviews",[]), final_answer=args["final_answer"]))
         raise ValueError("Unknown tool")
 
     def tools(self):
+        @tool(description=TODO)
+        def write_todos(todos: list[PlanItem]) -> str:
+            return self.act('write_todos','模型更新计划',todos=[item.model_dump() for item in todos])
+
         @tool
         def flights(query: FlightParameters, reason: str, filters: FlightFilters = FlightFilters()) -> str:
             """Query one-way or round-trip offers in SGD. Each call retains its query_id, numbered offers and dates independently. You may select offers across queries for a journey, keeping separately quoted tickets distinct."""
@@ -549,21 +648,21 @@ class Turn:
             return self.act("flight_alert",reason)
 
         @tool(return_direct=True)
-        def ask(question: str, reason: str, choices: list[str] | None = None) -> str:
+        def ask(question: str, reason: str, choices: list[str] | None = None, plan: list[PlanItem] | None = None) -> str:
             """End the turn with one essential user question. Optional choices must preserve known facts."""
-            return self.act("ask",reason,question=question,choices=choices)
+            return self.act("ask",reason,question=question,choices=choices,plan=None if plan is None else [item.model_dump() for item in plan])
 
         @tool
-        def finish(final_answer: FinalAnswer, reason: str, reviews: list[Finding] | None = None) -> str:
+        def finish(final_answer: FinalAnswer, reason: str, reviews: list[Finding] | None = None, plan: list[PlanItem] | None = None) -> str:
             """Deliver your actual answer. This output interface ends the turn; no separate review or planning stage is required. Optionally attach per-service findings for the UI."""
-            return self.act("finish",reason,final_answer=final_answer,reviews=reviews or [])
+            return self.act("finish",reason,final_answer=final_answer,reviews=reviews or [],plan=None if plan is None else [item.model_dump() for item in plan])
 
         @tool
         def route(plan: visit_graph.RoutePlan, reason: str) -> str:
             """Optionally render or revise your sightseeing draft using exact observed place names. The final answer may combine this with transport and accommodation."""
             return self.act("route",reason,plan=plan)
 
-        return [flights,hotels,directory,nearby,expand,screen,flight_alert,ask,finish,route]
+        return [flights,hotels,directory,nearby,expand,screen,flight_alert,ask,finish,route,write_todos]
 
     def publish(self,response):
         places=response.attractions or {}
@@ -596,6 +695,8 @@ def run(trip,message,jobs,reconcile,pending,recent,user_context=None,session_id=
     t=Turn(trip,message,jobs,pending,recent,user_context,session_id)
     with trace.call("LangGraph","trip.invoke",dict(ready=list(jobs),pending=pending,
                     framework="langchain.agents.create_agent")) as out:
+        t.save_plan()
+        t.publish_plan()
         with trace.call("LangGraph","plan.publish",dict(pending=pending)) as plan:
             plan["tasks"]=t.tasks
         try:
@@ -603,7 +704,7 @@ def run(trip,message,jobs,reconcile,pending,recent,user_context=None,session_id=
             if simulation.scenario:
                 prompt += simulation.instructions
             agent=create_agent(chat_model(),tools=t.tools(),system_prompt=prompt,
-                middleware=[TodoListMiddleware(system_prompt=TODO,tool_description=TODO),Dispatch(t)],
+                middleware=[Dispatch(t)],
                 checkpointer=False)
             agent.invoke({"messages":[{"role":"user","content":encode(t.context)}]},
                          config={"recursion_limit":64,"max_concurrency":1})
